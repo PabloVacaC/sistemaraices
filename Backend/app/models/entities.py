@@ -123,6 +123,7 @@ class Trabajador(Base):
     sueldoBase: Mapped[Decimal] = mapped_column(Numeric(12, 2), default=0.00, nullable=False)
     estado: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)  # True: Activo, False: Inactivo
     fecha_inactividad: Mapped[Optional[date]] = mapped_column(Date, nullable=True)
+    fecha_activacion: Mapped[Optional[date]] = mapped_column(Date, nullable=True)
     area_id: Mapped[Optional[int]] = mapped_column(
         Integer, ForeignKey("area.id", ondelete="SET NULL"), nullable=True
     )

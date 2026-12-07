@@ -51,6 +51,8 @@ export interface Trabajador {
   cargo: string;
   sueldoBase: number;
   estado: boolean;
+  fecha_inactividad?: string;
+  fecha_activacion?: string;
   area_id?: number;
   area?: Area;
   contactos_emergencia: ContactoEmergencia[];

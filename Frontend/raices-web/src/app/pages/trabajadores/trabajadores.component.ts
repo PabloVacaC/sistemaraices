@@ -149,15 +149,27 @@ import { Trabajador, Area, ContactoEmergencia } from '../../core/models/types';
                     }
                   </td>
                   <td>
-                    @if (t.estado) {
-                      <span class="badge badge-emerald">
-                        <span class="dot-active"></span> Activo
-                      </span>
-                    } @else {
-                      <span class="badge badge-rose">
-                        <span class="dot-inactive"></span> Inactivo
-                      </span>
-                    }
+                    <div style="display: flex; flex-direction: column; gap: 3px; align-items: flex-start;">
+                      @if (t.estado) {
+                        <span class="badge badge-emerald">
+                          <span class="dot-active"></span> Activo
+                        </span>
+                        @if (t.fecha_activacion) {
+                          <span class="text-muted" style="font-size: 0.72rem;" title="Última fecha de reactivación">
+                            Act.: {{ t.fecha_activacion }}
+                          </span>
+                        }
+                      } @else {
+                        <span class="badge badge-rose">
+                          <span class="dot-inactive"></span> Inactivo
+                        </span>
+                        @if (t.fecha_inactividad) {
+                          <span class="text-muted" style="font-size: 0.72rem;" title="Fecha de inactivación">
+                            Inact.: {{ t.fecha_inactividad }}
+                          </span>
+                        }
+                      }
+                    </div>
                   </td>
                   <td style="text-align: right;">
                     <div class="actions-group">
@@ -440,6 +452,18 @@ import { Trabajador, Area, ContactoEmergencia } from '../../core/models/types';
                   <span class="info-label">Sueldo Base</span>
                   <strong class="info-val text-emerald">{{ formatSalary(selectedTrabajador()!.sueldoBase) }}</strong>
                 </div>
+                @if (selectedTrabajador()!.fecha_inactividad) {
+                  <div class="info-block">
+                    <span class="info-label">Fecha de Inactivación</span>
+                    <strong class="info-val" style="color: #be123c;">{{ selectedTrabajador()!.fecha_inactividad }}</strong>
+                  </div>
+                }
+                @if (selectedTrabajador()!.fecha_activacion) {
+                  <div class="info-block">
+                    <span class="info-label">Última Fecha de Activación</span>
+                    <strong class="info-val text-emerald">{{ selectedTrabajador()!.fecha_activacion }}</strong>
+                  </div>
+                }
               </div>
 
               <!-- Contactos de Emergencia -->
@@ -540,8 +564,23 @@ import { Trabajador, Area, ContactoEmergencia } from '../../core/models/types';
                 <strong>{{ itemToToggle()!.nombres }} {{ itemToToggle()!.apellidos }}</strong>?
               </p>
               <p style="font-size: 0.825rem; color: var(--text-muted); margin-top: 8px;">
-                {{ itemToToggle()!.estado ? 'El colaborador no figurará como activo en el sistema hasta que vuelva a ser reactivado.' : 'El colaborador recuperará su estado activo en el sistema.' }}
+                {{ itemToToggle()!.estado
+                  ? 'Se mantendrá en la planilla del mes con los días trabajados hasta esta fecha y no aparecerá en planillas futuras.'
+                  : 'Se registrará esta fecha de activación para calcular sus días trabajados en planilla sin afectar planillas anteriores.' }}
               </p>
+
+              <div class="form-group" style="margin-top: 14px;">
+                <label style="font-weight: 600; font-size: 0.85rem; display: block; margin-bottom: 6px;">
+                  {{ itemToToggle()!.estado ? 'Fecha de Inactivación *' : 'Fecha de Activación *' }}
+                </label>
+                <input
+                  type="date"
+                  class="form-control"
+                  [(ngModel)]="toggleFecha"
+                  name="toggle_fecha"
+                  required
+                />
+              </div>
             </div>
             <div class="modal-footer">
               <button type="button" class="btn btn-secondary" (click)="closeConfirmModal()">Cancelar</button>
@@ -549,7 +588,7 @@ import { Trabajador, Area, ContactoEmergencia } from '../../core/models/types';
                 type="button"
                 class="btn"
                 [ngClass]="itemToToggle()!.estado ? 'btn-danger' : 'btn-success'"
-                [disabled]="togglingStatus()"
+                [disabled]="togglingStatus() || !toggleFecha"
                 (click)="confirmToggle()"
               >
                 {{ togglingStatus() ? 'Procesando...' : (itemToToggle()!.estado ? 'Sí, Inactivar' : 'Sí, Activar') }}
@@ -1147,8 +1186,19 @@ export class TrabajadoresComponent implements OnInit {
     }
   }
 
+  toggleFecha = '';
+
+  private getTodayLocalISO(): string {
+    const now = new Date();
+    const y = now.getFullYear();
+    const m = String(now.getMonth() + 1).padStart(2, '0');
+    const d = String(now.getDate()).padStart(2, '0');
+    return `${y}-${m}-${d}`;
+  }
+
   openConfirmToggle(trab: Trabajador): void {
     this.itemToToggle.set(trab);
+    this.toggleFecha = this.getTodayLocalISO();
     this.showConfirmModal.set(true);
   }
 
@@ -1159,14 +1209,16 @@ export class TrabajadoresComponent implements OnInit {
 
   confirmToggle(): void {
     const trab = this.itemToToggle();
-    if (!trab) return;
+    if (!trab || !this.toggleFecha) return;
 
     this.togglingStatus.set(true);
-    this.dataService.toggleTrabajadorStatus(trab.id).subscribe({
+    this.dataService.toggleTrabajadorStatus(trab.id, this.toggleFecha).subscribe({
       next: (updated) => {
         this.togglingStatus.set(false);
         this.closeConfirmModal();
-        const msg = updated.estado ? 'Trabajador activado con éxito' : 'Trabajador inactivado con éxito';
+        const msg = updated.estado
+          ? `Trabajador activado con fecha ${this.toggleFecha}`
+          : `Trabajador inactivado con fecha ${this.toggleFecha}`;
         this.toast.info(msg);
         this.cargarDatos();
         if (this.selectedTrabajador() && this.selectedTrabajador()!.id === updated.id) {

@@ -1,9 +1,20 @@
+from datetime import date
 from typing import List, Optional
 from sqlalchemy.orm import Session
 from sqlalchemy import select, or_
 from fastapi import HTTPException, status
 
-from app.models.entities import Trabajador, Area, ContactoEmergencia
+from app.models.entities import (
+    Trabajador,
+    Area,
+    ContactoEmergencia,
+    PeriodoSalarial,
+    PlanillaDetalle,
+    Anticipo,
+    AnticipoRider,
+    Descuento,
+    Liquidacion,
+)
 from app.modules.trabajadores.schemas import (
     TrabajadorCreate,
     TrabajadorUpdate,
@@ -174,11 +185,97 @@ def actualizar_trabajador(
     return t
 
 
+def _trabajador_tiene_movimientos_en_periodo(db: Session, trabajador_id: int, periodo_id: int) -> bool:
+    if db.execute(
+        select(Anticipo.id).where(
+            Anticipo.trabajador_id == trabajador_id,
+            Anticipo.periodo_id == periodo_id,
+            Anticipo.estado == "PAGADO",
+        )
+    ).first():
+        return True
+    if db.execute(
+        select(AnticipoRider.id).where(
+            AnticipoRider.trabajador_id == trabajador_id,
+            AnticipoRider.periodo_id == periodo_id,
+            AnticipoRider.estado == "PAGADO",
+        )
+    ).first():
+        return True
+    if db.execute(
+        select(Descuento.id).where(
+            Descuento.trabajador_id == trabajador_id,
+            Descuento.periodo_id == periodo_id,
+            Descuento.estado == "CONFIRMADO",
+        )
+    ).first():
+        return True
+    if db.execute(
+        select(Liquidacion.id).where(
+            Liquidacion.trabajador_id == trabajador_id,
+            Liquidacion.periodo_id == periodo_id,
+            Liquidacion.estado != "ANULADO",
+        )
+    ).first():
+        return True
+    return False
+
+
 def toggle_estado_trabajador(
-    db: Session, trabajador_id: int, admin_ci: Optional[str] = None
+    db: Session,
+    trabajador_id: int,
+    fecha_cambio: Optional[date] = None,
+    admin_ci: Optional[str] = None,
 ) -> Trabajador:
+    from app.modules.planilla.service import (
+        calcular_dias_trabajados_automaticos,
+        calcular_total_ganado,
+    )
+
     t = obtener_trabajador_por_id(db, trabajador_id)
-    t.estado = not t.estado
+    fecha_efectiva = fecha_cambio or date.today()
+
+    if t.estado:
+        # Inactivar trabajador
+        t.estado = False
+        t.fecha_inactividad = fecha_efectiva
+    else:
+        # Activar / Reactivar trabajador
+        t.estado = True
+        t.fecha_activacion = fecha_efectiva
+
+    # Sincronizar planillas ABIERTAS:
+    # - En el mes de la inactivación/activación: recalcular días si no fue editado manualmente
+    # - En meses futuros donde le correspondan 0 días y no tenga pagos/anticipos: retirarlo
+    periodos_abiertos = (
+        db.execute(select(PeriodoSalarial).where(PeriodoSalarial.estado == "ABIERTO"))
+        .scalars()
+        .all()
+    )
+    for per in periodos_abiertos:
+        det = (
+            db.execute(
+                select(PlanillaDetalle).where(
+                    PlanillaDetalle.periodo_id == per.id,
+                    PlanillaDetalle.trabajador_id == t.id,
+                )
+            )
+            .scalars()
+            .first()
+        )
+        dias_calc = calcular_dias_trabajados_automaticos(t, per)
+        if det:
+            tiene_mov = _trabajador_tiene_movimientos_en_periodo(db, t.id, per.id)
+            if dias_calc == 0 and not det.dias_manual and not tiene_mov:
+                db.delete(det)
+            elif (
+                not det.dias_manual
+                and per.anio == fecha_efectiva.year
+                and per.mes == fecha_efectiva.month
+            ):
+                det.dias_trabajados = dias_calc
+                det.total_ganado = calcular_total_ganado(det.haber_basico, dias_calc)
+
     db.commit()
     db.refresh(t)
 
@@ -187,7 +284,7 @@ def toggle_estado_trabajador(
         db=db,
         modulo="TRABAJADORES",
         accion="CAMBIAR_ESTADO",
-        descripcion=f"{estado_str} al trabajador {t.nombres} {t.apellidos} (ID: {t.id})",
+        descripcion=f"{estado_str} al trabajador {t.nombres} {t.apellidos} (ID: {t.id}) con fecha efectiva {fecha_efectiva.isoformat()}",
         usuario_ci=admin_ci,
     )
 

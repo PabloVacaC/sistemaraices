@@ -86,6 +86,7 @@ def init_db():
     with engine.connect() as conn:
         try:
             conn.execute(text("ALTER TABLE trabajador ADD COLUMN IF NOT EXISTS fecha_inactividad DATE;"))
+            conn.execute(text("ALTER TABLE trabajador ADD COLUMN IF NOT EXISTS fecha_activacion DATE;"))
             conn.execute(text("ALTER TABLE anticipo ADD COLUMN IF NOT EXISTS es_periodo_siguiente BOOLEAN NOT NULL DEFAULT FALSE;"))
             conn.execute(text("ALTER TABLE animal ADD COLUMN IF NOT EXISTS potrero_id INT REFERENCES potrero(id) ON DELETE SET NULL;"))
             conn.execute(text("ALTER TABLE actividad_manejo ADD COLUMN IF NOT EXISTS dosis_por_ha NUMERIC(10, 2);"))

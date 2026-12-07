@@ -169,8 +169,9 @@ export class DataService {
     });
   }
 
-  toggleTrabajadorStatus(id: number): Observable<Trabajador> {
-    return this.http.patch<Trabajador>(`${this.API_URL}/trabajadores/${id}/toggle-estado`, {}, {
+  toggleTrabajadorStatus(id: number, fecha?: string): Observable<Trabajador> {
+    const body = fecha ? { fecha } : {};
+    return this.http.patch<Trabajador>(`${this.API_URL}/trabajadores/${id}/toggle-estado`, body, {
       headers: this.auth.getHeaders()
     });
   }

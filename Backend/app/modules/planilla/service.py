@@ -44,37 +44,88 @@ def calcular_dias_trabajados_automaticos(trabajador: Trabajador, periodo: Period
     Calcula los días trabajados en base a 30 días comerciales estándar:
     - Mes completo: 30 días (RF-19, CL-2).
     - Ingreso en el mes: 30 - fecha_ingreso.dia + 1 (RF-18, CL-1).
-    - Desactivación en el mes: fecha_inactividad.dia (RF-20, CL-3).
-    - Fuera de vigencia: 0 días.
+    - Desactivación en el mes: días hasta fecha_inactividad (RF-20, CL-3).
+    - Reactivación en el mes: días desde fecha_activacion hasta fin de mes base 30.
+    - Fuera de vigencia o mes completo inactivo: 0 días.
     """
     inicio_mes = date(periodo.anio, periodo.mes, 1)
-    
+    fin_mes = periodo.fecha_fin
+
     # Si ingresó después del período actual
-    if trabajador.fecha_ingreso > periodo.fecha_fin:
+    if trabajador.fecha_ingreso > fin_mes:
         return 0
 
-    # Si ingresó durante el mes del período
-    if (
-        trabajador.fecha_ingreso.year == periodo.anio
-        and trabajador.fecha_ingreso.month == periodo.mes
-    ):
-        dia_ingreso = trabajador.fecha_ingreso.day
-        # Fórmula RF-18: proporcional desde fecha de ingreso hasta fin de mes base 30
-        dias = 30 - dia_ingreso + 1
-        return max(1, min(30, dias))
+    f_ing = trabajador.fecha_ingreso
+    f_inact = trabajador.fecha_inactividad
+    f_act = getattr(trabajador, "fecha_activacion", None)
 
-    # Si se desvinculó o inactivó durante este mes (RF-20, CL-3)
-    if (
-        trabajador.fecha_inactividad
-        and trabajador.fecha_inactividad.year == periodo.anio
-        and trabajador.fecha_inactividad.month == periodo.mes
-    ):
-        dia_fin = trabajador.fecha_inactividad.day
-        return max(1, min(30, dia_fin))
+    def _dia_base_30(d: date) -> int:
+        return min(30, d.day)
 
-    # Si fue inactivado antes de este mes
-    if trabajador.fecha_inactividad and trabajador.fecha_inactividad < inicio_mes and not trabajador.estado:
-        return 0
+    def _en_este_mes(d: Optional[date]) -> bool:
+        return bool(d and d.year == periodo.anio and d.month == periodo.mes)
+
+    dia_inicio_ingreso = _dia_base_30(f_ing) if _en_este_mes(f_ing) else 1
+
+    # CASO 1: Trabajador actualmente INACTIVO
+    if not trabajador.estado:
+        if not f_inact:
+            return 0
+        if f_inact < inicio_mes:
+            return 0
+        if _en_este_mes(f_inact):
+            dia_inicio = dia_inicio_ingreso
+            if f_act and f_act <= f_inact:
+                if _en_este_mes(f_act):
+                    dia_inicio = max(dia_inicio, _dia_base_30(f_act))
+                elif f_act > fin_mes:
+                    return 0
+            dia_fin = _dia_base_30(f_inact)
+            if dia_fin < dia_inicio:
+                return 0
+            return max(1, min(30, dia_fin - dia_inicio + 1))
+        # Inactivado en un mes posterior al período consultado
+        if f_act and f_act <= f_inact:
+            if f_act > fin_mes:
+                return 0
+            if _en_este_mes(f_act):
+                dia_inicio = max(dia_inicio_ingreso, _dia_base_30(f_act))
+                return max(1, min(30, 30 - dia_inicio + 1))
+        return max(1, min(30, 30 - dia_inicio_ingreso + 1))
+
+    # CASO 2: Trabajador actualmente ACTIVO
+    if f_inact and f_act and f_act >= f_inact:
+        # Mes completo estrictamente entre inactivación y reactivación
+        if f_inact < inicio_mes and f_act > fin_mes:
+            return 0
+        # Inactivación y reactivación dentro del mismo mes
+        if _en_este_mes(f_inact) and _en_este_mes(f_act):
+            if f_act == f_inact:
+                return max(1, min(30, 30 - dia_inicio_ingreso + 1))
+            tramo1 = max(0, _dia_base_30(f_inact) - dia_inicio_ingreso + 1)
+            tramo2 = max(0, 30 - _dia_base_30(f_act) + 1)
+            return max(1, min(30, tramo1 + tramo2))
+        # Reactivado en este mes (inactivado en mes anterior)
+        if _en_este_mes(f_act) and f_inact < inicio_mes:
+            dia_inicio = max(dia_inicio_ingreso, _dia_base_30(f_act))
+            return max(1, min(30, 30 - dia_inicio + 1))
+        # Inactivado en este mes y reactivado en un mes posterior
+        if _en_este_mes(f_inact) and f_act > fin_mes:
+            dia_fin = _dia_base_30(f_inact)
+            if dia_fin < dia_inicio_ingreso:
+                return 0
+            return max(1, min(30, dia_fin - dia_inicio_ingreso + 1))
+    elif f_act and not f_inact:
+        # Reactivado sin fecha de inactivación previa registrada
+        if f_act > fin_mes:
+            return 0
+        if _en_este_mes(f_act):
+            dia_inicio = max(dia_inicio_ingreso, _dia_base_30(f_act))
+            return max(1, min(30, 30 - dia_inicio + 1))
+
+    # Mes de ingreso normal
+    if _en_este_mes(f_ing):
+        return max(1, min(30, 30 - dia_inicio_ingreso + 1))
 
     # Mes completo normal
     return 30
@@ -109,33 +160,14 @@ def obtener_o_generar_planilla(db: Session, periodo_id: int) -> PlanillaMensualO
             detail=f"Período salarial con ID {periodo_id} no encontrado.",
         )
 
-    # 1. Cargar todos los trabajadores activos o que tuvieron actividad en este período
-    # (RF-12: activos o con registro histórico en este período)
-    inicio_mes = date(periodo.anio, periodo.mes, 1)
-    stmt_trab = (
-        select(Trabajador)
-        .options(joinedload(Trabajador.area))
-        .where(
-            or_(
-                Trabajador.estado.is_(True),
-                and_(
-                    Trabajador.fecha_inactividad.isnot(None),
-                    Trabajador.fecha_inactividad >= inicio_mes,
-                ),
-            )
-        )
-        .order_by(Trabajador.apellidos, Trabajador.nombres)
-    )
-    trabajadores = list(db.execute(stmt_trab).scalars().unique().all())
-
-    # 2. Cargar detalles históricos guardados en PlanillaDetalle
+    # 1. Cargar detalles históricos guardados en PlanillaDetalle
     stmt_det = select(PlanillaDetalle).where(PlanillaDetalle.periodo_id == periodo_id)
     detalles_guardados = {
         d.trabajador_id: d
         for d in db.execute(stmt_det).scalars().unique().all()
     }
 
-    # 3. Cargar todos los anticipos del período
+    # 2. Cargar todos los anticipos del período
     stmt_ants = select(Anticipo).where(
         Anticipo.periodo_id == periodo_id,
         Anticipo.estado == "PAGADO",
@@ -146,7 +178,7 @@ def obtener_o_generar_planilla(db: Session, periodo_id: int) -> PlanillaMensualO
     for a in anticipos_todos:
         anticipos_por_trab.setdefault(a.trabajador_id, []).append(a)
 
-    # 3.1 Cargar anticipos rider del período (spec.md)
+    # 2.1 Cargar anticipos rider del período (spec.md)
     stmt_riders = select(AnticipoRider).where(
         AnticipoRider.periodo_id == periodo_id,
         AnticipoRider.estado == "PAGADO",
@@ -157,7 +189,7 @@ def obtener_o_generar_planilla(db: Session, periodo_id: int) -> PlanillaMensualO
     for ar in anticipos_rider_todos:
         anticipos_rider_por_trab.setdefault(ar.trabajador_id, []).append(ar)
 
-    # 4. Cargar descuentos del período
+    # 3. Cargar descuentos del período
     stmt_desc = select(Descuento).where(
         Descuento.periodo_id == periodo_id,
         Descuento.estado == "CONFIRMADO",
@@ -167,7 +199,7 @@ def obtener_o_generar_planilla(db: Session, periodo_id: int) -> PlanillaMensualO
     for d in descuentos_todos:
         descuentos_por_trab.setdefault(d.trabajador_id, []).append(d)
 
-    # 5. Cargar liquidaciones y pagos salariales
+    # 4. Cargar liquidaciones y pagos salariales
     stmt_liqs = (
         select(Liquidacion)
         .options(joinedload(Liquidacion.pagos))
@@ -178,6 +210,34 @@ def obtener_o_generar_planilla(db: Session, periodo_id: int) -> PlanillaMensualO
     )
     liquidaciones_todos = list(db.execute(stmt_liqs).scalars().unique().all())
     liquidaciones_por_trab = {l.trabajador_id: l for l in liquidaciones_todos}
+
+    # 5. Cargar trabajadores activos, inactivados durante/después de este mes,
+    # o con registro histórico/movimientos en este período (RF-12)
+    inicio_mes = date(periodo.anio, periodo.mes, 1)
+    ids_con_registro = (
+        set(detalles_guardados.keys())
+        | set(anticipos_por_trab.keys())
+        | set(anticipos_rider_por_trab.keys())
+        | set(descuentos_por_trab.keys())
+        | set(liquidaciones_por_trab.keys())
+    )
+    condiciones_trab = [
+        Trabajador.estado.is_(True),
+        and_(
+            Trabajador.fecha_inactividad.isnot(None),
+            Trabajador.fecha_inactividad >= inicio_mes,
+        ),
+    ]
+    if ids_con_registro:
+        condiciones_trab.append(Trabajador.id.in_(ids_con_registro))
+
+    stmt_trab = (
+        select(Trabajador)
+        .options(joinedload(Trabajador.area))
+        .where(or_(*condiciones_trab))
+        .order_by(Trabajador.apellidos, Trabajador.nombres)
+    )
+    trabajadores = list(db.execute(stmt_trab).scalars().unique().all())
 
     dia_18 = date(periodo.anio, periodo.mes, 18)
     filas_out: List[PlanillaFilaOut] = []
@@ -206,17 +266,38 @@ def obtener_o_generar_planilla(db: Session, periodo_id: int) -> PlanillaMensualO
         if t.fecha_ingreso > periodo.fecha_fin:
             continue
 
+        # Anticipos, riders, descuentos y liquidación del período para este trabajador
+        ants_t = anticipos_por_trab.get(t.id, [])
+        riders_t = anticipos_rider_por_trab.get(t.id, [])
+        descs_t = descuentos_por_trab.get(t.id, [])
+        liq = liquidaciones_por_trab.get(t.id)
+        tiene_movimientos = bool(ants_t or riders_t or descs_t or liq)
+
         det = detalles_guardados.get(t.id)
+        dias_auto = calcular_dias_trabajados_automaticos(t, periodo)
 
         # Haber básico histórico (RF-6, RF-21)
         if det:
+            # Si en un período ABIERTO ya no corresponde (0 días por inactivación previa)
+            # y no tiene movimientos ni días manuales, quitarlo de esta planilla futura
+            if (
+                periodo.estado == "ABIERTO"
+                and not det.dias_manual
+                and dias_auto == 0
+                and not tiene_movimientos
+            ):
+                db.delete(det)
+                continue
             haber_basico = det.haber_basico
             dias = det.dias_trabajados
             dias_manual = det.dias_manual
             total_ganado = det.total_ganado
         else:
+            # Solo incluir si trabajó al menos 1 día en este período o tiene movimientos
+            if dias_auto <= 0 and not tiene_movimientos:
+                continue
             haber_basico = t.sueldoBase
-            dias = calcular_dias_trabajados_automaticos(t, periodo)
+            dias = dias_auto
             dias_manual = False
             total_ganado = calcular_total_ganado(haber_basico, dias)
 
@@ -234,11 +315,9 @@ def obtener_o_generar_planilla(db: Session, periodo_id: int) -> PlanillaMensualO
             nuevos_detalles_creados = True
 
         # Anticipos del período
-        ants_t = anticipos_por_trab.get(t.id, [])
         monto_anticipos = sum((a.importe for a in ants_t), Decimal("0.00"))
 
         # Anticipos rider y otros anticipos (spec.md)
-        riders_t = anticipos_rider_por_trab.get(t.id, [])
         monto_anticipos_rider = sum((ar.importe for ar in riders_t), Decimal("0.00"))
 
         # Anticipos antes del corte de quincena (Día 18)
@@ -265,11 +344,9 @@ def obtener_o_generar_planilla(db: Session, periodo_id: int) -> PlanillaMensualO
         monto_anticipos_sig = Decimal("0.00")
 
         # Descuentos del período (RF-29 a RF-32)
-        descs_t = descuentos_por_trab.get(t.id, [])
         monto_descuentos = sum((d.importe for d in descs_t), Decimal("0.00"))
 
         # Liquidación y Pagos
-        liq = liquidaciones_por_trab.get(t.id)
         pagos_confirmados = [p for p in liq.pagos if p.estado == "CONFIRMADO"] if liq else []
 
         pagos_quincena = [

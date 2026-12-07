@@ -57,6 +57,10 @@ class TrabajadorUpdate(BaseModel):
     contactos: Optional[List[ContactoEmergenciaSchema]] = None
 
 
+class ToggleEstadoTrabajadorIn(BaseModel):
+    fecha: Optional[date] = None
+
+
 class TrabajadorOut(BaseModel):
     id: int
     ci: Optional[str] = None
@@ -68,6 +72,8 @@ class TrabajadorOut(BaseModel):
     cargo: str
     sueldoBase: Decimal
     estado: bool
+    fecha_inactividad: Optional[date] = None
+    fecha_activacion: Optional[date] = None
     area_id: Optional[int] = None
     area: Optional[AreaOut] = None
     contactos_emergencia: List[ContactoEmergenciaSchema] = []

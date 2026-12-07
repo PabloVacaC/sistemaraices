@@ -1,5 +1,5 @@
 from typing import List, Optional
-from fastapi import APIRouter, Depends, Query, status
+from fastapi import APIRouter, Body, Depends, Query, status
 from sqlalchemy.orm import Session
 
 from app.database.connection import get_db
@@ -9,6 +9,7 @@ from app.modules.trabajadores.schemas import (
     TrabajadorOut,
     TrabajadorCreate,
     TrabajadorUpdate,
+    ToggleEstadoTrabajadorIn,
     AreaOut,
     AreaCreate,
 )
@@ -80,7 +81,9 @@ def actualizar_trabajador(
 @router.patch("/{id}/toggle-estado", response_model=TrabajadorOut)
 def inactivar_activar_trabajador(
     id: int,
+    payload: Optional[ToggleEstadoTrabajadorIn] = Body(default=None),
     db: Session = Depends(get_db),
     current_user: Usuario = Depends(get_current_user),
 ):
-    return service.toggle_estado_trabajador(db, id, admin_ci=current_user.ci)
+    fecha = payload.fecha if payload else None
+    return service.toggle_estado_trabajador(db, id, fecha_cambio=fecha, admin_ci=current_user.ci)
