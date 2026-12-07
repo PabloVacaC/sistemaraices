@@ -38,10 +38,10 @@ class RolPermiso(Base):
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
     rol_id: Mapped[int] = mapped_column(
-        Integer, ForeignKey("rol.id", ondelete="CASCADE"), nullable=False
+        Integer, ForeignKey("rol.id", ondelete="CASCADE"), nullable=False, index=True
     )
     permiso_id: Mapped[int] = mapped_column(
-        Integer, ForeignKey("permisos.id", ondelete="CASCADE"), nullable=False
+        Integer, ForeignKey("permisos.id", ondelete="CASCADE"), nullable=False, index=True
     )
 
 
@@ -65,7 +65,7 @@ class Rol(Base):
 
     # Relaciones
     permisos = relationship(
-        "Permiso", secondary="rolpermisos", back_populates="roles", lazy="joined"
+        "Permiso", secondary="rolpermisos", back_populates="roles", lazy="selectin"
     )
     usuarios = relationship("Usuario", back_populates="rol")
 
@@ -96,10 +96,10 @@ class Usuario(Base):
     direccion: Mapped[Optional[str]] = mapped_column(String(255), nullable=True)
     foto: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
     estado: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
-    rol_id: Mapped[int] = mapped_column(Integer, ForeignKey("rol.id"), nullable=False)
+    rol_id: Mapped[int] = mapped_column(Integer, ForeignKey("rol.id"), nullable=False, index=True)
 
     # Relaciones
-    rol = relationship("Rol", back_populates="usuarios", lazy="joined")
+    rol = relationship("Rol", back_populates="usuarios", lazy="selectin")
     trabajador = relationship(
         "Trabajador",
         primaryjoin="Usuario.ci == foreign(Trabajador.ci)",
@@ -121,11 +121,11 @@ class Trabajador(Base):
     fecha_ingreso: Mapped[date] = mapped_column(Date, default=date.today, nullable=False)
     cargo: Mapped[str] = mapped_column(String(100), nullable=False)
     sueldoBase: Mapped[Decimal] = mapped_column(Numeric(12, 2), default=0.00, nullable=False)
-    estado: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)  # True: Activo, False: Inactivo
+    estado: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False, index=True)  # True: Activo, False: Inactivo
     fecha_inactividad: Mapped[Optional[date]] = mapped_column(Date, nullable=True)
     fecha_activacion: Mapped[Optional[date]] = mapped_column(Date, nullable=True)
     area_id: Mapped[Optional[int]] = mapped_column(
-        Integer, ForeignKey("area.id", ondelete="SET NULL"), nullable=True
+        Integer, ForeignKey("area.id", ondelete="SET NULL"), nullable=True, index=True
     )
 
     # Relaciones
@@ -135,12 +135,12 @@ class Trabajador(Base):
         back_populates="trabajador",
         uselist=False,
     )
-    area = relationship("Area", back_populates="trabajadores", lazy="joined")
+    area = relationship("Area", back_populates="trabajadores", lazy="selectin")
     contactos_emergencia = relationship(
         "ContactoEmergencia",
         back_populates="trabajador",
         cascade="all, delete-orphan",
-        lazy="joined",
+        lazy="selectin",
     )
     anticipos = relationship(
         "Anticipo",
@@ -172,7 +172,7 @@ class ContactoEmergencia(Base):
     parentesco: Mapped[str] = mapped_column(String(50), nullable=False)
     celular: Mapped[str] = mapped_column(String(25), nullable=False)
     trabajador_id: Mapped[int] = mapped_column(
-        Integer, ForeignKey("trabajador.id", ondelete="CASCADE"), nullable=False
+        Integer, ForeignKey("trabajador.id", ondelete="CASCADE"), nullable=False, index=True
     )
 
     # Relación
@@ -287,9 +287,9 @@ class Anticipo(Base):
     )
 
     # Relaciones
-    trabajador = relationship("Trabajador", back_populates="anticipos", lazy="joined")
-    periodo = relationship("PeriodoSalarial", back_populates="anticipos", lazy="joined")
-    usuario = relationship("Usuario", lazy="joined")
+    trabajador = relationship("Trabajador", back_populates="anticipos", lazy="selectin")
+    periodo = relationship("PeriodoSalarial", back_populates="anticipos", lazy="selectin")
+    usuario = relationship("Usuario", lazy="selectin")
 
     @property
     def usuario_nombre(self) -> Optional[str]:
@@ -326,9 +326,9 @@ class AnticipoRider(Base):
     )
 
     # Relaciones
-    trabajador = relationship("Trabajador", back_populates="anticipos_rider", lazy="joined")
-    periodo = relationship("PeriodoSalarial", back_populates="anticipos_rider", lazy="joined")
-    usuario = relationship("Usuario", lazy="joined")
+    trabajador = relationship("Trabajador", back_populates="anticipos_rider", lazy="selectin")
+    periodo = relationship("PeriodoSalarial", back_populates="anticipos_rider", lazy="selectin")
+    usuario = relationship("Usuario", lazy="selectin")
 
     @property
     def usuario_nombre(self) -> Optional[str]:
@@ -364,9 +364,9 @@ class Descuento(Base):
     fecha_creacion: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow, nullable=False)
 
     # Relaciones
-    trabajador = relationship("Trabajador", back_populates="descuentos", lazy="joined")
-    periodo = relationship("PeriodoSalarial", back_populates="descuentos", lazy="joined")
-    usuario = relationship("Usuario", lazy="joined")
+    trabajador = relationship("Trabajador", back_populates="descuentos", lazy="selectin")
+    periodo = relationship("PeriodoSalarial", back_populates="descuentos", lazy="selectin")
+    usuario = relationship("Usuario", lazy="selectin")
 
     @property
     def usuario_nombre(self) -> Optional[str]:
@@ -400,7 +400,7 @@ class PlanillaDetalle(Base):
 
     # Relaciones
     periodo = relationship("PeriodoSalarial", back_populates="detalles_planilla")
-    trabajador = relationship("Trabajador", lazy="joined")
+    trabajador = relationship("Trabajador", lazy="selectin")
 class Liquidacion(Base):
     __tablename__ = "liquidacion"
 
@@ -439,15 +439,15 @@ class Liquidacion(Base):
     )
 
     # Relaciones
-    trabajador = relationship("Trabajador", back_populates="liquidaciones", lazy="joined")
-    periodo = relationship("PeriodoSalarial", back_populates="liquidaciones", lazy="joined")
+    trabajador = relationship("Trabajador", back_populates="liquidaciones", lazy="selectin")
+    periodo = relationship("PeriodoSalarial", back_populates="liquidaciones", lazy="selectin")
     pagos = relationship(
         "PagoLiquidacion",
         back_populates="liquidacion",
         cascade="all, delete-orphan",
-        lazy="joined",
+        lazy="selectin",
     )
-    usuario = relationship("Usuario", lazy="joined")
+    usuario = relationship("Usuario", lazy="selectin")
 
     @property
     def usuario_nombre(self) -> Optional[str]:
@@ -474,12 +474,12 @@ class PagoLiquidacion(Base):
     )  # CONFIRMADO, ANULADO
     motivo_anulacion: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
     usuario_id: Mapped[Optional[str]] = mapped_column(
-        String(30), ForeignKey("usuario.ci", ondelete="SET NULL"), nullable=True
+        String(30), ForeignKey("usuario.ci", ondelete="SET NULL"), nullable=True, index=True
     )
 
     # Relaciones
     liquidacion = relationship("Liquidacion", back_populates="pagos")
-    usuario = relationship("Usuario", lazy="joined")
+    usuario = relationship("Usuario", lazy="selectin")
 
     @property
     def usuario_nombre(self) -> Optional[str]:
@@ -507,7 +507,7 @@ class Almacen(Base):
     precio_anterior_compra: Mapped[Optional[Decimal]] = mapped_column(Numeric(14, 2), default=None, nullable=True)
     fecha_ultima_compra: Mapped[Optional[date]] = mapped_column(Date, nullable=True)
     usuario_registro_ci: Mapped[Optional[str]] = mapped_column(
-        String(30), ForeignKey("usuario.ci", ondelete="SET NULL"), nullable=True
+        String(30), ForeignKey("usuario.ci", ondelete="SET NULL"), nullable=True, index=True
     )
     estado: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
     fecha_creacion: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow, nullable=False)
@@ -516,7 +516,7 @@ class Almacen(Base):
     )
 
     # Relaciones
-    usuario_registro = relationship("Usuario", lazy="joined")
+    usuario_registro = relationship("Usuario", lazy="selectin")
     compras = relationship("CompraAlmacen", back_populates="producto", cascade="all, delete-orphan", order_by="desc(CompraAlmacen.id)")
     movimientos = relationship("MovimientoAlmacen", back_populates="producto", cascade="all, delete-orphan", order_by="desc(MovimientoAlmacen.id)")
 
@@ -573,7 +573,7 @@ class CompraAlmacen(Base):
 
     # Relaciones
     producto = relationship("Almacen", back_populates="compras")
-    usuario_registro = relationship("Usuario", lazy="joined")
+    usuario_registro = relationship("Usuario", lazy="selectin")
     movimientos = relationship("MovimientoAlmacen", back_populates="compra")
 
     @property
@@ -593,7 +593,7 @@ class MovimientoAlmacen(Base):
         Integer, ForeignKey("compra_almacen.id", ondelete="SET NULL"), nullable=True, index=True
     )
     movimiento_original_id: Mapped[Optional[int]] = mapped_column(
-        Integer, ForeignKey("movimiento_almacen.id", ondelete="SET NULL"), nullable=True
+        Integer, ForeignKey("movimiento_almacen.id", ondelete="SET NULL"), nullable=True, index=True
     )
     trabajador_id: Mapped[Optional[int]] = mapped_column(
         Integer, ForeignKey("trabajador.id", ondelete="RESTRICT"), nullable=True, index=True
@@ -624,9 +624,9 @@ class MovimientoAlmacen(Base):
     # Relaciones
     producto = relationship("Almacen", back_populates="movimientos")
     compra = relationship("CompraAlmacen", back_populates="movimientos")
-    trabajador = relationship("Trabajador", lazy="joined")
-    area = relationship("Area", lazy="joined")
-    usuario_registro = relationship("Usuario", lazy="joined")
+    trabajador = relationship("Trabajador", lazy="selectin")
+    area = relationship("Area", lazy="selectin")
+    usuario_registro = relationship("Usuario", lazy="selectin")
     movimiento_original = relationship("MovimientoAlmacen", remote_side=[id])
 
     @property
@@ -678,9 +678,9 @@ class GastoMenor(Base):
     )
 
     # Relaciones
-    area = relationship("Area", lazy="joined")
-    trabajador_responsable = relationship("Trabajador", lazy="joined")
-    usuario_registro = relationship("Usuario", lazy="joined")
+    area = relationship("Area", lazy="selectin")
+    trabajador_responsable = relationship("Trabajador", lazy="selectin")
+    usuario_registro = relationship("Usuario", lazy="selectin")
 
     @property
     def usuario_registro_nombre(self) -> Optional[str]:
@@ -772,7 +772,7 @@ class PesajeGanado(Base):
 
     # Relaciones
     animal = relationship("Animal", back_populates="pesajes")
-    usuario = relationship("Usuario", lazy="joined")
+    usuario = relationship("Usuario", lazy="selectin")
 
 
 class HistorialArete(Base):
@@ -793,7 +793,7 @@ class HistorialArete(Base):
 
     # Relaciones
     animal = relationship("Animal", back_populates="historial_aretes")
-    usuario = relationship("Usuario", lazy="joined")
+    usuario = relationship("Usuario", lazy="selectin")
 
 
 class NacimientoGanado(Base):
@@ -852,8 +852,8 @@ class CompraGanado(Base):
     fecha_creacion: Mapped[datetime] = mapped_column(DateTime, default=get_bolivia_now, nullable=False)
 
     # Relaciones
-    detalles = relationship("CompraGanadoDetalle", back_populates="compra", cascade="all, delete-orphan", lazy="joined")
-    usuario = relationship("Usuario", lazy="joined")
+    detalles = relationship("CompraGanadoDetalle", back_populates="compra", cascade="all, delete-orphan", lazy="selectin")
+    usuario = relationship("Usuario", lazy="selectin")
 
 
 class CompraGanadoDetalle(Base):
@@ -898,8 +898,8 @@ class VentaGanado(Base):
     fecha_creacion: Mapped[datetime] = mapped_column(DateTime, default=get_bolivia_now, nullable=False)
 
     # Relaciones
-    detalles = relationship("VentaGanadoDetalle", back_populates="venta", cascade="all, delete-orphan", lazy="joined")
-    usuario = relationship("Usuario", lazy="joined")
+    detalles = relationship("VentaGanadoDetalle", back_populates="venta", cascade="all, delete-orphan", lazy="selectin")
+    usuario = relationship("Usuario", lazy="selectin")
 
 
 class VentaGanadoDetalle(Base):
@@ -1107,10 +1107,10 @@ class SanidadOperacion(Base):
     costo_total_estimado: Mapped[Optional[Decimal]] = mapped_column(Numeric(12, 2), nullable=True)
     descontar_inventario: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
     movimiento_almacen_id: Mapped[Optional[int]] = mapped_column(
-        Integer, ForeignKey("movimiento_almacen.id", ondelete="SET NULL"), nullable=True
+        Integer, ForeignKey("movimiento_almacen.id", ondelete="SET NULL"), nullable=True, index=True
     )
     traslado_cuarentena_id: Mapped[Optional[int]] = mapped_column(
-        Integer, ForeignKey("movimiento_ganado.id", ondelete="SET NULL"), nullable=True
+        Integer, ForeignKey("movimiento_ganado.id", ondelete="SET NULL"), nullable=True, index=True
     )
     estado: Mapped[str] = mapped_column(String(20), default="EJECUTADO", nullable=False, index=True)  # EJECUTADO, PROGRAMADO, ANULADO
     motivo_anulacion: Mapped[Optional[str]] = mapped_column(Text, nullable=True)

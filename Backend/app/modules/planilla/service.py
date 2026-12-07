@@ -1,7 +1,7 @@
 from datetime import date, datetime, timezone, timedelta
 from decimal import Decimal
 from typing import List, Optional, Dict, Any
-from sqlalchemy.orm import Session, joinedload
+from sqlalchemy.orm import Session, selectinload
 from sqlalchemy import select, func, and_, or_, desc, delete
 from fastapi import HTTPException, status
 
@@ -206,7 +206,7 @@ def obtener_o_generar_planilla(db: Session, periodo_id: int) -> PlanillaMensualO
     # 4. Cargar liquidaciones y pagos salariales
     stmt_liqs = (
         select(Liquidacion)
-        .options(joinedload(Liquidacion.pagos))
+        .options(selectinload(Liquidacion.pagos))
         .where(
             Liquidacion.periodo_id == periodo_id,
             Liquidacion.estado != "ANULADO",
@@ -237,7 +237,7 @@ def obtener_o_generar_planilla(db: Session, periodo_id: int) -> PlanillaMensualO
 
     stmt_trab = (
         select(Trabajador)
-        .options(joinedload(Trabajador.area))
+        .options(selectinload(Trabajador.area))
         .where(or_(*condiciones_trab))
         .order_by(Trabajador.apellidos, Trabajador.nombres)
     )

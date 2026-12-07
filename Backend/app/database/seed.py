@@ -91,6 +91,30 @@ def init_db():
             conn.execute(text("ALTER TABLE animal ADD COLUMN IF NOT EXISTS potrero_id INT REFERENCES potrero(id) ON DELETE SET NULL;"))
             conn.execute(text("ALTER TABLE actividad_manejo ADD COLUMN IF NOT EXISTS dosis_por_ha NUMERIC(10, 2);"))
             conn.execute(text("ALTER TABLE actividad_manejo ADD COLUMN IF NOT EXISTS superficie_aplicada_ha NUMERIC(10, 2);"))
+
+            # Índices de optimización en FKs y consultas frecuentes (no destructivos)
+            indices_sql = [
+                "CREATE INDEX IF NOT EXISTS ix_rolpermisos_rol_id ON rolpermisos (rol_id);",
+                "CREATE INDEX IF NOT EXISTS ix_rolpermisos_permiso_id ON rolpermisos (permiso_id);",
+                "CREATE INDEX IF NOT EXISTS ix_usuario_rol_id ON usuario (rol_id);",
+                "CREATE INDEX IF NOT EXISTS ix_trabajador_area_id ON trabajador (area_id);",
+                "CREATE INDEX IF NOT EXISTS ix_trabajador_estado ON trabajador (estado);",
+                "CREATE INDEX IF NOT EXISTS ix_contactoemergencia_trabajador_id ON contactoemergencia (trabajador_id);",
+                "CREATE INDEX IF NOT EXISTS ix_pago_liquidacion_usuario_id ON pago_liquidacion (usuario_id);",
+                "CREATE INDEX IF NOT EXISTS ix_almacen_usuario_registro_ci ON almacen (usuario_registro_ci);",
+                "CREATE INDEX IF NOT EXISTS ix_movimiento_almacen_movimiento_original_id ON movimiento_almacen (movimiento_original_id);",
+                "CREATE INDEX IF NOT EXISTS ix_sanidad_operacion_movimiento_almacen_id ON sanidad_operacion (movimiento_almacen_id);",
+                "CREATE INDEX IF NOT EXISTS ix_sanidad_operacion_traslado_cuarentena_id ON sanidad_operacion (traslado_cuarentena_id);",
+                # Índices compuestos para acelerar consultas de planilla, pagos y bitácora
+                "CREATE INDEX IF NOT EXISTS ix_anticipo_periodo_estado ON anticipo (periodo_id, estado);",
+                "CREATE INDEX IF NOT EXISTS ix_anticipo_rider_periodo_estado ON anticipo_rider (periodo_id, estado);",
+                "CREATE INDEX IF NOT EXISTS ix_descuento_periodo_estado ON descuento (periodo_id, estado);",
+                "CREATE INDEX IF NOT EXISTS ix_liquidacion_periodo_estado ON liquidacion (periodo_id, estado);",
+                "CREATE INDEX IF NOT EXISTS ix_planilla_detalle_periodo_trabajador ON planilla_detalle (periodo_id, trabajador_id);",
+                "CREATE INDEX IF NOT EXISTS ix_bitacora_modulo_fecha ON bitacora (modulo, fecha);",
+            ]
+            for idx_stmt in indices_sql:
+                conn.execute(text(idx_stmt))
             
             # Sincronización automática de potrero_id para animales existentes (SPEC-002)
             conn.execute(text("""

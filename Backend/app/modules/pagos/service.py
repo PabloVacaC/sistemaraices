@@ -3,7 +3,7 @@ import calendar
 from typing import List, Optional, Dict, Any
 from collections import defaultdict
 from decimal import Decimal
-from sqlalchemy.orm import Session, joinedload
+from sqlalchemy.orm import Session, selectinload
 from sqlalchemy import select, func, and_, or_, desc, text
 from fastapi import HTTPException, status
 
@@ -702,7 +702,7 @@ def obtener_comprobante_anticipo_detallado(
     # Estado de la quincena y pagos salariales del período
     stmt_liq = (
         select(Liquidacion)
-        .options(joinedload(Liquidacion.pagos))
+        .options(selectinload(Liquidacion.pagos))
         .where(
             Liquidacion.trabajador_id == trabajador.id,
             Liquidacion.periodo_id == periodo.id,
@@ -803,7 +803,7 @@ def listar_resumen_pagos_parciales(
     trabajadores = list(
         db.execute(
             select(Trabajador)
-            .options(joinedload(Trabajador.area))
+            .options(selectinload(Trabajador.area))
             .where(Trabajador.estado.is_(True))
             .order_by(Trabajador.apellidos, Trabajador.nombres)
         ).scalars().unique().all()
@@ -828,7 +828,7 @@ def listar_resumen_pagos_parciales(
     liquidaciones_periodo = list(
         db.execute(
             select(Liquidacion)
-            .options(joinedload(Liquidacion.pagos))
+            .options(selectinload(Liquidacion.pagos))
             .where(Liquidacion.periodo_id == periodo_id, Liquidacion.estado != "ANULADO")
         ).scalars().unique().all()
     )
