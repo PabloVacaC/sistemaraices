@@ -72,7 +72,7 @@ class AnticipoRiderOut(BaseModel):
 class ActualizarDiasTrabajadosIn(BaseModel):
     trabajador_id: int
     periodo_id: int
-    dias_trabajados: int = Field(..., ge=0, le=30, description="Días trabajados computables (0 a 30)")
+    dias_trabajados: int = Field(..., ge=0, le=62, description="Días trabajados computables (base 30, admite días extra/nocturnos hasta 62)")
     observaciones: Optional[str] = None
 
 
@@ -81,7 +81,7 @@ class ActualizarFilaPlanillaIn(BaseModel):
     periodo_id: int
     trabajador_id: int
     haber_basico: Optional[Decimal] = Field(None, gt=0, description="Haber básico mensual computable")
-    dias_trabajados: Optional[int] = Field(None, ge=0, le=30, description="Días trabajados (0 a 30)")
+    dias_trabajados: Optional[int] = Field(None, ge=0, le=62, description="Días trabajados (base 30, admite días extra/nocturnos hasta 62)")
     pago_quincena: Optional[Decimal] = Field(None, ge=0, description="Nuevo monto de quincena o 0 para anular/eliminar")
     observaciones: Optional[str] = None
 

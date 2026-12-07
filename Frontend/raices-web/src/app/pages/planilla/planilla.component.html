@@ -451,16 +451,26 @@
       </p>
 
       <div class="form-group mt-3">
-        <label>Días Computables del Período (0 a 30) *</label>
-        <input type="number" min="0" max="30" class="input-clean font-bold text-lg"
+        <label>Días Computables del Período (Base 30 • admite días extra / nocturnos hasta 62) *</label>
+        <input type="number" min="0" max="62" step="1" class="input-clean font-bold text-lg"
           [(ngModel)]="diasForm.dias_trabajados" />
       </div>
 
       <div class="simulation-box mt-3">
         <div class="sim-line">
+          <span>Valor por día (Base 30):</span>
+          <strong>Bs {{ calcularValorDia() | number:'1.2-2' }} / día</strong>
+        </div>
+        <div class="sim-line">
           <span>Fórmula:</span>
           <code>(Bs {{ selectedFilaDias()?.haber_basico }} / 30) × {{ diasForm.dias_trabajados || 0 }}</code>
         </div>
+        @if ((diasForm.dias_trabajados || 0) > 30) {
+        <div class="sim-line">
+          <span>Días adicionales (turnos extra / nocturnos):</span>
+          <strong class="text-emerald-700">+{{ (diasForm.dias_trabajados || 0) - 30 }} día(s)</strong>
+        </div>
+        }
         <div class="sim-line">
           <span>Nuevo Total Ganado:</span>
           <strong class="text-blue-700 text-lg">Bs {{ calcularSimulacionGanado() | number:'1.2-2' }}</strong>
@@ -469,7 +479,7 @@
 
       <div class="form-group mt-3">
         <label>Motivo del ajuste / Observaciones</label>
-        <input type="text" placeholder="Ej. Ingreso a mitad de mes, permiso no remunerado..." class="input-clean"
+        <input type="text" placeholder="Ej. 5 turnos nocturnos adicionales, ingreso a mitad de mes..." class="input-clean"
           [(ngModel)]="diasForm.observaciones" />
       </div>
 

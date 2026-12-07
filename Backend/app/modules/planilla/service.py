@@ -132,12 +132,16 @@ def calcular_dias_trabajados_automaticos(trabajador: Trabajador, periodo: Period
 
 
 def calcular_total_ganado(haber_basico: Decimal, dias_trabajados: int) -> Decimal:
-    """Fórmula RF-17: Total ganado = (Haber básico / 30) × Días trabajados"""
-    if dias_trabajados >= 30:
+    """
+    Fórmula RF-17: Total ganado = (Haber básico / 30) × Días trabajados.
+    - 30 días exactos devuelve el haber básico sin redondeos.
+    - Más de 30 días (ej. turnos nocturnos / días extra) suma cada día adicional al valor diario (haber_basico / 30).
+    """
+    if dias_trabajados == 30:
         return haber_basico
     if dias_trabajados <= 0:
         return Decimal("0.00")
-    
+
     val = (haber_basico / Decimal("30")) * Decimal(dias_trabajados)
     return round(val, 2)
 

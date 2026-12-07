@@ -287,11 +287,17 @@ export class PlanillaComponent implements OnInit {
     this.showModalDias.set(true);
   }
 
+  calcularValorDia(): number {
+    const fila = this.selectedFilaDias();
+    if (!fila) return 0;
+    return Math.round((fila.haber_basico / 30) * 100) / 100;
+  }
+
   calcularSimulacionGanado(): number {
     const fila = this.selectedFilaDias();
     if (!fila) return 0;
     const dias = Number(this.diasForm.dias_trabajados || 0);
-    if (dias >= 30) return fila.haber_basico;
+    if (dias === 30) return fila.haber_basico;
     if (dias <= 0) return 0;
     return Math.round(((fila.haber_basico / 30) * dias) * 100) / 100;
   }
@@ -302,8 +308,8 @@ export class PlanillaComponent implements OnInit {
     if (!fila || !pid) return;
 
     const dias = Number(this.diasForm.dias_trabajados);
-    if (dias < 0 || dias > 30) {
-      this.toast.warning('Los días trabajados deben estar entre 0 y 30.');
+    if (!Number.isInteger(dias) || dias < 0 || dias > 62) {
+      this.toast.warning('Los días trabajados deben ser un número entero entre 0 y 62.');
       return;
     }
 
