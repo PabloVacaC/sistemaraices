@@ -348,7 +348,8 @@ def obtener_o_generar_planilla(db: Session, periodo_id: int) -> PlanillaMensualO
         tot_descuentos += monto_descuentos
         tot_ant_desc += total_anticipos_descuentos
         tot_ant_sig += monto_anticipos_sig
-        tot_liquido += liquido_pagable
+        if liquido_pagable > 0:
+            tot_liquido += liquido_pagable
         tot_reposicion_ebert += ants_ebert
         tot_reposicion_antes_sueldo += ants_antes_sueldo
         tot_saldo_pendiente += saldo_pendiente_real
