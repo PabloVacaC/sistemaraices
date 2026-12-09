@@ -148,15 +148,15 @@ export class PlanillaComponent implements OnInit {
   advertenciaCierre = signal<string | null>(null);
 
   get diferenciaQuincena(): number {
-    const ent = Number(this.cerrarPlanillaForm.entregado_quincena) || 0;
     const sol = Number(this.cerrarPlanillaForm.solicitud_quincena) || 0;
-    return ent - sol;
+    const ent = Number(this.cerrarPlanillaForm.entregado_quincena) || 0;
+    return sol - ent;
   }
 
   get diferenciaSueldo(): number {
-    const ent = Number(this.cerrarPlanillaForm.entregado_sueldo) || 0;
     const sol = Number(this.cerrarPlanillaForm.solicitud_sueldo) || 0;
-    return ent - sol;
+    const ent = Number(this.cerrarPlanillaForm.entregado_sueldo) || 0;
+    return sol - ent;
   }
 
   get totalDiferencia(): number {
@@ -650,14 +650,15 @@ export class PlanillaComponent implements OnInit {
 
     const solQuincena = Number(pl.totales?.solicitud_quincena || 0);
     const solSueldo = Number(pl.totales?.solicitud_sueldo || 0);
+    const liquidoSueldo = Number(pl.totales?.liquido_sueldo || 0);
     const anticiposSig = Number(pl.totales?.total_anticipos_periodo_siguiente || 0);
 
     this.cerrarPlanillaForm = {
       observaciones: 'Cierre mensual consolidado de haberes y liquidaciones',
       confirmar_pendientes: false,
-      entregado_quincena: null,
+      entregado_quincena: solQuincena,
       solicitud_quincena: solQuincena,
-      entregado_sueldo: null,
+      entregado_sueldo: liquidoSueldo,
       solicitud_sueldo: solSueldo,
       otros_gastos: anticiposSig > 0 ? -Math.abs(anticiposSig) : null,
       otros_gastos_detalle: anticiposSig > 0 ? 'Anticipos para el siguiente mes (Excedentes de sueldo)' : ''

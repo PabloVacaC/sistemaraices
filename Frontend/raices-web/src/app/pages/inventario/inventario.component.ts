@@ -47,10 +47,32 @@ export class InventarioComponent implements OnInit {
   productoDetalle = signal<ProductoAlmacenDetalle | null>(null);
   showDetalleModal = signal<boolean>(false);
 
+  private getMesActualISO(): string {
+    const hoy = new Date();
+    return `${hoy.getFullYear()}-${String(hoy.getMonth() + 1).padStart(2, '0')}`;
+  }
+
+  private getRangoMesSeleccionado(): { fecha_inicio?: string; fecha_fin?: string } {
+    const mesSel = this.filtroMesGastos();
+    if (mesSel && mesSel !== 'TODOS') {
+      const [anioStr, mesStr] = mesSel.split('-');
+      const anio = Number(anioStr);
+      const mes = Number(mesStr);
+      if (anio && mes >= 1 && mes <= 12) {
+        const ultimoDia = new Date(anio, mes, 0).getDate();
+        return {
+          fecha_inicio: `${anioStr}-${mesStr}-01`,
+          fecha_fin: `${anioStr}-${mesStr}-${String(ultimoDia).padStart(2, '0')}`
+        };
+      }
+    }
+    return {};
+  }
+
   // Datos de Gastos Menores
   gastos = signal<GastoMenor[]>([]);
   filtroBusquedaGastos = signal<string>('');
-  filtroMesGastos = signal<string>('TODOS');
+  filtroMesGastos = signal<string>(this.getMesActualISO());
   filtroAreaGastos = signal<number | null>(null);
   filtroEstadoGastos = signal<string>('TODOS');
   reporteGastos = signal<ReporteGastosResumen | null>(null);
@@ -278,19 +300,7 @@ export class InventarioComponent implements OnInit {
     if (nuevaPagina && nuevaPagina >= 1) {
       this.pageGastos.set(nuevaPagina);
     }
-    let fecha_inicio: string | undefined = undefined;
-    let fecha_fin: string | undefined = undefined;
-    const mesSel = this.filtroMesGastos();
-    if (mesSel && mesSel !== 'TODOS') {
-      const [anioStr, mesStr] = mesSel.split('-');
-      const anio = Number(anioStr);
-      const mes = Number(mesStr);
-      if (anio && mes >= 1 && mes <= 12) {
-        const ultimoDia = new Date(anio, mes, 0).getDate();
-        fecha_inicio = `${anioStr}-${mesStr}-01`;
-        fecha_fin = `${anioStr}-${mesStr}-${String(ultimoDia).padStart(2, '0')}`;
-      }
-    }
+    const { fecha_inicio, fecha_fin } = this.getRangoMesSeleccionado();
     this.dataService.getGastosMenores({
       busqueda: this.filtroBusquedaGastos(),
       area_id: this.filtroAreaGastos() || undefined,
@@ -303,6 +313,7 @@ export class InventarioComponent implements OnInit {
       next: (data) => this.gastos.set(data),
       error: () => {}
     });
+    this.cargarReporteGastos();
   }
 
   cambiarPaginaGastos(p: number): void {
@@ -310,15 +321,20 @@ export class InventarioComponent implements OnInit {
     this.cargarGastosMenores(p);
   }
 
+  cargarReporteGastos(): void {
+    const { fecha_inicio, fecha_fin } = this.getRangoMesSeleccionado();
+    this.dataService.getReporteGastos(fecha_inicio, fecha_fin).subscribe({
+      next: (rep) => this.reporteGastos.set(rep),
+      error: () => {}
+    });
+  }
+
   cargarReportes(): void {
     this.dataService.getReporteAlmacen().subscribe({
       next: (rep) => this.reporteAlmacen.set(rep),
       error: () => {}
     });
-    this.dataService.getReporteGastos().subscribe({
-      next: (rep) => this.reporteGastos.set(rep),
-      error: () => {}
-    });
+    this.cargarReporteGastos();
   }
 
   // ==========================================

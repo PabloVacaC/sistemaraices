@@ -144,9 +144,11 @@
         </svg>
       </div>
       <div class="kpi-details">
-        <span class="kpi-title">Gastos Menores Directos</span>
-        <div class="kpi-number">Bs {{ formatBs(reporteGastos()?.total_gastos_mes) }}</div>
-        <span class="kpi-subtext">{{ reporteGastos()?.cantidad_gastos_mes || 0 }} operaciones sin stock</span>
+        <span class="kpi-title">
+          Gastos Menores ({{ filtroMesGastos() === 'TODOS' ? 'Histórico' : obtenerNombreMes(filtroMesGastos()) }})
+        </span>
+        <div class="kpi-number">Bs {{ formatBs(reporteGastos()?.total_gastos_mes || 0) }}</div>
+        <span class="kpi-subtext">{{ reporteGastos()?.cantidad_gastos_mes || 0 }} operaciones del período</span>
       </div>
     </div>
   </div>
