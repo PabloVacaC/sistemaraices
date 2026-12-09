@@ -344,10 +344,17 @@
   <!-- ================================================================= -->
   @if (activeTab() === 'gastos') {
     <section class="section-card animate-fade-in">
-      <div class="card-header-clean">
+      <div class="card-header-clean" style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 10px;">
         <div>
           <h3>Libro de Gastos Menores</h3>
           <span class="text-muted text-sm">Compras y servicios directos que no modifican existencias del almacén</span>
+        </div>
+        <div style="display: flex; align-items: center; gap: 8px; background: #f5f3ff; border: 1px solid #ddd6fe; border-radius: 10px; padding: 6px 12px;">
+          <span style="font-size: 0.78rem; font-weight: 600; color: #5b21b6;">
+            {{ filtroMesGastos() === 'TODOS' ? 'Total mostrado' : 'Total ' + obtenerNombreMes(filtroMesGastos()) }}:
+          </span>
+          <strong style="font-size: 0.95rem; color: #4c1d95;">Bs {{ formatBs(totalGastosFiltrados()) }}</strong>
+          <span style="font-size: 0.72rem; color: #6d28d9;">({{ cantidadGastosActivosFiltrados() }} reg.)</span>
         </div>
       </div>
 
@@ -363,15 +370,27 @@
             placeholder="Buscar por concepto, comprobante, proveedor..."
             class="input-search"
             [ngModel]="filtroBusquedaGastos()"
-            (ngModelChange)="filtroBusquedaGastos.set($event); cargarGastosMenores()"
+            (ngModelChange)="filtroBusquedaGastos.set($event); cargarGastosMenores(1)"
           />
         </div>
 
         <div class="filter-controls">
           <select
             class="select-filter"
+            [ngModel]="filtroMesGastos()"
+            (ngModelChange)="filtroMesGastos.set($event); cargarGastosMenores(1)"
+            title="Filtrar gastos por mes"
+          >
+            <option value="TODOS">Todos los Meses</option>
+            @for (m of opcionesMesesGastos(); track m.value) {
+              <option [value]="m.value">{{ m.label }}</option>
+            }
+          </select>
+
+          <select
+            class="select-filter"
             [ngModel]="filtroAreaGastos()"
-            (ngModelChange)="filtroAreaGastos.set($event); cargarGastosMenores()"
+            (ngModelChange)="filtroAreaGastos.set($event); cargarGastosMenores(1)"
           >
             <option [ngValue]="null">Todas las Áreas</option>
             @for (a of areas(); track a.id) {
@@ -382,7 +401,7 @@
           <select
             class="select-filter"
             [ngModel]="filtroEstadoGastos()"
-            (ngModelChange)="filtroEstadoGastos.set($event); cargarGastosMenores()"
+            (ngModelChange)="filtroEstadoGastos.set($event); cargarGastosMenores(1)"
           >
             <option value="TODOS">Todos los Estados</option>
             <option value="REGISTRADO">Registrados</option>
@@ -400,7 +419,7 @@
               <th>Comprobante</th>
               <th>Concepto del Gasto</th>
               <th>Importe (Bs)</th>
-              <th>Fecha</th>
+              <th>Fecha / Mes</th>
               <th>Área</th>
               <th>Responsable</th>
               <th>Método</th>
@@ -427,7 +446,14 @@
                 <td class="font-bold text-slate-900">
                   Bs {{ formatBs(g.importe_total) }}
                 </td>
-                <td>{{ g.fecha_gasto }}</td>
+                <td>
+                  <div style="display: flex; flex-direction: column; gap: 3px; align-items: flex-start;">
+                    <span>{{ g.fecha_gasto }}</span>
+                    <span class="pill-mini" style="background: #ede9fe; color: #5b21b6; font-weight: 600;">
+                      {{ obtenerNombreMes(g.fecha_gasto) }}
+                    </span>
+                  </div>
+                </td>
                 <td>
                   <span class="pill-mini">{{ g.area_nombre || 'General' }}</span>
                 </td>
@@ -1311,6 +1337,9 @@
                 class="input-clean"
                 [(ngModel)]="gastoForm.fecha_gasto"
               />
+              <span style="font-size: 0.75rem; color: #5b21b6; font-weight: 600; margin-top: 4px; display: inline-block;">
+                Mes correspondiente: {{ obtenerNombreMes(gastoForm.fecha_gasto) }}
+              </span>
             </div>
 
             <div class="form-group">

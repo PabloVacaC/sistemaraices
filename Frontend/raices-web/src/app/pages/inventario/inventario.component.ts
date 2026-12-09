@@ -50,11 +50,55 @@ export class InventarioComponent implements OnInit {
   // Datos de Gastos Menores
   gastos = signal<GastoMenor[]>([]);
   filtroBusquedaGastos = signal<string>('');
+  filtroMesGastos = signal<string>('TODOS');
   filtroAreaGastos = signal<number | null>(null);
   filtroEstadoGastos = signal<string>('TODOS');
   reporteGastos = signal<ReporteGastosResumen | null>(null);
   pageGastos = signal<number>(1);
   limitGastos = signal<number>(50);
+
+  readonly MESES_NOMBRES = [
+    'Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio',
+    'Julio', 'Agosto', 'Septiembre', 'Octubre', 'Noviembre', 'Diciembre'
+  ];
+
+  opcionesMesesGastos = computed(() => {
+    const hoy = new Date();
+    const inicioSistema = new Date(2026, 8, 1); // Septiembre 2026 (inicio de operaciones del sistema)
+    const finVentana = new Date(hoy.getFullYear(), hoy.getMonth() + 2, 1); // Siempre 2 meses adelante del mes actual
+
+    const opciones: { value: string; label: string }[] = [];
+    const cursor = new Date(finVentana.getFullYear(), finVentana.getMonth(), 1);
+    while (cursor >= inicioSistema) {
+      const y = cursor.getFullYear();
+      const m = cursor.getMonth() + 1;
+      const value = `${y}-${String(m).padStart(2, '0')}`;
+      const label = `${this.MESES_NOMBRES[m - 1]} ${y}`;
+      opciones.push({ value, label });
+      cursor.setMonth(cursor.getMonth() - 1);
+    }
+    return opciones;
+  });
+
+  totalGastosFiltrados = computed(() => {
+    return this.gastos()
+      .filter(g => g.estado !== 'ANULADO')
+      .reduce((acc, g) => acc + Number(g.importe_total || 0), 0);
+  });
+
+  cantidadGastosActivosFiltrados = computed(() => {
+    return this.gastos().filter(g => g.estado !== 'ANULADO').length;
+  });
+
+  obtenerNombreMes(fechaStr?: string | null): string {
+    if (!fechaStr) return '—';
+    const partes = fechaStr.split('-');
+    if (partes.length < 2) return fechaStr;
+    const anio = Number(partes[0]);
+    const mes = Number(partes[1]);
+    if (!anio || !mes || mes < 1 || mes > 12) return fechaStr;
+    return `${this.MESES_NOMBRES[mes - 1]} ${anio}`;
+  }
 
   // Catálogos
   trabajadores = signal<Trabajador[]>([]);
@@ -234,9 +278,24 @@ export class InventarioComponent implements OnInit {
     if (nuevaPagina && nuevaPagina >= 1) {
       this.pageGastos.set(nuevaPagina);
     }
+    let fecha_inicio: string | undefined = undefined;
+    let fecha_fin: string | undefined = undefined;
+    const mesSel = this.filtroMesGastos();
+    if (mesSel && mesSel !== 'TODOS') {
+      const [anioStr, mesStr] = mesSel.split('-');
+      const anio = Number(anioStr);
+      const mes = Number(mesStr);
+      if (anio && mes >= 1 && mes <= 12) {
+        const ultimoDia = new Date(anio, mes, 0).getDate();
+        fecha_inicio = `${anioStr}-${mesStr}-01`;
+        fecha_fin = `${anioStr}-${mesStr}-${String(ultimoDia).padStart(2, '0')}`;
+      }
+    }
     this.dataService.getGastosMenores({
       busqueda: this.filtroBusquedaGastos(),
       area_id: this.filtroAreaGastos() || undefined,
+      fecha_inicio,
+      fecha_fin,
       estado: this.filtroEstadoGastos() !== 'TODOS' ? this.filtroEstadoGastos() : undefined,
       page: this.pageGastos(),
       limit: this.limitGastos()

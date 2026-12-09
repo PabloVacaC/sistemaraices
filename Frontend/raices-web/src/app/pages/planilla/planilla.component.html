@@ -888,18 +888,17 @@
 
               <div class="form-row mt-1">
                 <div class="form-group flex-1">
+                  <label>Solicitud Quincena (Bs) *</label>
+                  <input type="number" step="0.01" class="input-clean font-bold text-purple-700" placeholder="0.00"
+                    [(ngModel)]="cerrarPlanillaForm.solicitud_quincena" [disabled]="modoVerCierre()" />
+                  <span class="text-xs text-slate-400">KPI Quincena (editable)</span>
+                </div>
+
+                <div class="form-group flex-1">
                   <label>Monto Entregado (Bs) *</label>
                   <input type="number" step="0.01" class="input-clean font-bold text-slate-800" placeholder="Ej. 6600.00"
                     [(ngModel)]="cerrarPlanillaForm.entregado_quincena" [disabled]="modoVerCierre()" />
                   <span class="text-xs text-slate-400">Efectivo recibido</span>
-                </div>
-
-                <div class="form-group flex-1">
-                  <label>Solicitud Quincena (Bs)</label>
-                  <div class="readonly-kpi-badge text-purple-700">
-                    Bs {{ (cerrarPlanillaForm.solicitud_quincena || 0) | number:'1.2-2' }}
-                  </div>
-                  <span class="text-xs text-slate-400">KPI Quincena</span>
                 </div>
               </div>
 
@@ -923,18 +922,17 @@
 
               <div class="form-row mt-1">
                 <div class="form-group flex-1">
+                  <label>Solicitud Sueldo (Bs) *</label>
+                  <input type="number" step="0.01" class="input-clean font-bold text-emerald-700" placeholder="0.00"
+                    [(ngModel)]="cerrarPlanillaForm.solicitud_sueldo" [disabled]="modoVerCierre()" />
+                  <span class="text-xs text-slate-400">KPI Sueldo (editable)</span>
+                </div>
+
+                <div class="form-group flex-1">
                   <label>Monto Sueldo Entregado (Bs) *</label>
                   <input type="number" step="0.01" class="input-clean font-bold text-slate-800" placeholder="Ej. 37900.00"
                     [(ngModel)]="cerrarPlanillaForm.entregado_sueldo" [disabled]="modoVerCierre()" />
                   <span class="text-xs text-slate-400">Efectivo recibido</span>
-                </div>
-
-                <div class="form-group flex-1">
-                  <label>Solicitud Sueldo (Bs)</label>
-                  <div class="readonly-kpi-badge text-emerald-700">
-                    Bs {{ (cerrarPlanillaForm.solicitud_sueldo || 0) | number:'1.2-2' }}
-                  </div>
-                  <span class="text-xs text-slate-400">KPI Sueldo</span>
                 </div>
               </div>
 

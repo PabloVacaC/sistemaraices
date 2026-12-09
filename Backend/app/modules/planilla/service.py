@@ -848,10 +848,11 @@ def cerrar_planilla_periodo(
         }
 
     # Proceder al cierre formal con registro de acta financiera (spec.md)
-    sol_quincena = req.solicitud_quincena if req.solicitud_quincena > 0 else resumen.totales.solicitud_quincena
+    # Respetar exactamente el valor editado por el usuario (incluyendo 0)
+    sol_quincena = req.solicitud_quincena if req.solicitud_quincena is not None else resumen.totales.solicitud_quincena
     dif_quincena = req.entregado_quincena - sol_quincena
 
-    sol_sueldo = req.solicitud_sueldo if req.solicitud_sueldo > 0 else resumen.totales.solicitud_sueldo
+    sol_sueldo = req.solicitud_sueldo if req.solicitud_sueldo is not None else resumen.totales.solicitud_sueldo
     dif_sueldo = req.entregado_sueldo - sol_sueldo
 
     tot_diferencia = dif_quincena + dif_sueldo + req.otros_gastos
