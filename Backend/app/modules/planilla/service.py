@@ -1,3 +1,4 @@
+import json
 from datetime import date, datetime, timezone, timedelta
 from decimal import Decimal
 from typing import List, Optional, Dict, Any
@@ -16,6 +17,8 @@ from app.models.entities import (
     PlanillaDetalle,
     Usuario,
     PlanillaCierre,
+    GastoMenor,
+    AguinaldoBono,
 )
 from app.modules.pagos.service import (
     generar_numero_comprobante,
@@ -32,6 +35,11 @@ from app.modules.planilla.schemas import (
     PlanillaMensualOut,
     CerrarPlanillaRequest,
     PlanillaCierreOut,
+    AguinaldoFilaOut,
+    AguinaldoAreaResumen,
+    AguinaldoTotalesOut,
+    AguinaldoAnualOut,
+    AguinaldoBonoIn,
 )
 from app.modules.bitacora.service import registrar_bitacora
 
@@ -491,6 +499,15 @@ def obtener_o_generar_planilla(db: Session, periodo_id: int) -> PlanillaMensualO
     tot_solicitud_sueldo = tot_reposicion_antes_sueldo + tot_liquido_sueldo
     tot_solicitud_total = tot_solicitud_quincena + tot_solicitud_sueldo
 
+    # Gastos de Caja Chica (Gastos Menores del mismo mes/período, excluyendo anulados)
+    tot_gastos_caja_chica = db.scalar(
+        select(func.coalesce(func.sum(GastoMenor.importe_total), Decimal("0.00"))).where(
+            GastoMenor.estado != "ANULADO",
+            GastoMenor.fecha_gasto >= periodo.fecha_inicio,
+            GastoMenor.fecha_gasto <= periodo.fecha_fin,
+        )
+    ) or Decimal("0.00")
+
     totales_resumen = PlanillaResumenTotales(
         total_haber_basico=tot_haber,
         total_ganado=tot_ganado,
@@ -511,6 +528,7 @@ def obtener_o_generar_planilla(db: Session, periodo_id: int) -> PlanillaMensualO
         solicitud_sueldo=tot_solicitud_sueldo,
         solicitud_total_mes=tot_solicitud_total,
         total_saldo_pendiente=tot_saldo_pendiente,
+        gastos_caja_chica=tot_gastos_caja_chica,
     )
 
     cierre_obj = db.execute(
@@ -847,16 +865,45 @@ def cerrar_planilla_periodo(
             "periodo_id": periodo_id,
         }
 
-    # Proceder al cierre formal con registro de acta financiera (spec.md)
-    # Respetar exactamente el valor editado por el usuario (incluyendo 0)
-    # Fórmula: (+) Solicitud - (-) Monto Entregado
-    sol_quincena = req.solicitud_quincena if req.solicitud_quincena is not None else resumen.totales.solicitud_quincena
-    dif_quincena = sol_quincena - req.entregado_quincena
+    # Proceder al cierre formal con rendición detallada v2 (dinero recibido + planilla + caja chica + otros gastos)
+    recibido_items_clean = [
+        {
+            "descripcion": (it.descripcion or "").strip() or f"Entrega #{idx + 1}",
+            "monto": float(it.monto),
+            "fecha": it.fecha or None,
+        }
+        for idx, it in enumerate(req.recibido_items)
+        if it.monto is not None and Decimal(str(it.monto)) != Decimal("0.00")
+    ]
+    tot_recibido = sum((Decimal(str(it["monto"])) for it in recibido_items_clean), Decimal("0.00"))
 
-    sol_sueldo = req.solicitud_sueldo if req.solicitud_sueldo is not None else resumen.totales.solicitud_sueldo
-    dif_sueldo = sol_sueldo - req.entregado_sueldo
+    # Bloque PLANILLA (fijo automático desde la planilla del período; Descuentos solo informativo)
+    p_quincena = resumen.totales.total_quincena
+    p_ant_quincena = resumen.totales.reposicion_ebert
+    p_ant_sueldo = resumen.totales.reposicion_antes_sueldo
+    p_descuentos = resumen.totales.total_descuentos
+    p_sueldo = resumen.totales.liquido_sueldo
+    tot_planilla = p_quincena + p_ant_quincena + p_ant_sueldo + p_sueldo
 
-    tot_diferencia = dif_quincena + dif_sueldo + req.otros_gastos
+    # Bloque GASTOS CAJA CHICA (automático desde Gastos Menores del mes)
+    gastos_caja_chica = resumen.totales.gastos_caja_chica
+
+    # Bloque OTROS GASTOS (Anticipo para mes siguiente automático + ítems manuales opcionales)
+    ant_mes_sig = resumen.totales.total_anticipos_periodo_siguiente
+    otros_items_clean = [
+        {
+            "descripcion": (it.descripcion or "").strip() or "Otro gasto",
+            "monto": float(it.monto),
+        }
+        for it in req.otros_gastos_items
+        if (it.descripcion and it.descripcion.strip()) or (it.monto is not None and Decimal(str(it.monto)) != Decimal("0.00"))
+    ]
+    tot_otros_manuales = sum((Decimal(str(it["monto"])) for it in otros_items_clean), Decimal("0.00"))
+    tot_otros_gastos = ant_mes_sig + tot_otros_manuales
+
+    # Totales finales
+    tot_gastos_mes = tot_planilla + gastos_caja_chica + tot_otros_gastos
+    resultado_final = tot_recibido - tot_gastos_mes
 
     usuario_nombre = None
     if usuario_ci:
@@ -871,15 +918,32 @@ def cerrar_planilla_periodo(
         cierre = PlanillaCierre(periodo_id=periodo_id)
         db.add(cierre)
 
-    cierre.entregado_quincena = req.entregado_quincena
-    cierre.solicitud_quincena = sol_quincena
-    cierre.diferencia_quincena = dif_quincena
-    cierre.entregado_sueldo = req.entregado_sueldo
-    cierre.solicitud_sueldo = sol_sueldo
-    cierre.diferencia_sueldo = dif_sueldo
-    cierre.otros_gastos = req.otros_gastos
-    cierre.otros_gastos_detalle = req.otros_gastos_detalle
-    cierre.total_diferencia = tot_diferencia
+    # Guardar campos detallados v2
+    cierre.recibido_items_json = json.dumps(recibido_items_clean, ensure_ascii=False)
+    cierre.total_recibido = tot_recibido
+    cierre.planilla_quincena = p_quincena
+    cierre.planilla_anticipo_quincena = p_ant_quincena
+    cierre.planilla_anticipo_sueldo = p_ant_sueldo
+    cierre.planilla_descuentos = p_descuentos
+    cierre.planilla_sueldo = p_sueldo
+    cierre.total_planilla = tot_planilla
+    cierre.gastos_caja_chica = gastos_caja_chica
+    cierre.anticipo_mes_siguiente = ant_mes_sig
+    cierre.otros_gastos_items_json = json.dumps(otros_items_clean, ensure_ascii=False)
+    cierre.total_otros_gastos = tot_otros_gastos
+    cierre.total_gastos_mes = tot_gastos_mes
+    cierre.resultado_final = resultado_final
+
+    # Sincronizar también columnas legacy para compatibilidad
+    cierre.entregado_quincena = p_quincena + p_ant_quincena
+    cierre.solicitud_quincena = resumen.totales.solicitud_quincena
+    cierre.diferencia_quincena = Decimal("0.00")
+    cierre.entregado_sueldo = p_sueldo
+    cierre.solicitud_sueldo = resumen.totales.solicitud_sueldo
+    cierre.diferencia_sueldo = Decimal("0.00")
+    cierre.otros_gastos = tot_otros_gastos
+    cierre.otros_gastos_detalle = ", ".join(it["descripcion"] for it in otros_items_clean)[:255] if otros_items_clean else None
+    cierre.total_diferencia = resultado_final
     cierre.observaciones = req.observaciones
     cierre.usuario_ci = usuario_ci
     cierre.usuario_nombre = usuario_nombre
@@ -896,9 +960,10 @@ def cerrar_planilla_periodo(
         accion="CERRAR_PLANILLA",
         descripcion=(
             f"Se cerró formalmente la planilla {periodo.descripcion} (ID: {periodo.id}). "
-            f"Entregado Quincena: Bs {req.entregado_quincena}, Solicitud Quincena: Bs {sol_quincena}, Dif Quincena: Bs {dif_quincena}. "
-            f"Entregado Sueldo: Bs {req.entregado_sueldo}, Solicitud Sueldo: Bs {sol_sueldo}, Dif Sueldo: Bs {dif_sueldo}. "
-            f"Otros Gastos: Bs {req.otros_gastos}. Total Diferencia: Bs {tot_diferencia}. "
+            f"Total Recibido: Bs {tot_recibido} ({len(recibido_items_clean)} entregas) | "
+            f"Total Planilla: Bs {tot_planilla} | Caja Chica: Bs {gastos_caja_chica} | "
+            f"Otros Gastos: Bs {tot_otros_gastos} | Total Gastos Mes: Bs {tot_gastos_mes} | "
+            f"Resultado Final: Bs {resultado_final}. "
             f"Observaciones: {req.observaciones or 'Cierre mensual ordinario'}"
         ),
         usuario_ci=usuario_ci,
@@ -921,6 +986,195 @@ def obtener_cierre_planilla(db: Session, periodo_id: int) -> Optional[PlanillaCi
     if not cierre:
         return None
     return PlanillaCierreOut.model_validate(cierre)
+
+
+# =========================================================================
+# PLANILLA DE AGUINALDO ANUAL (MES 13 — SOLO CÁLCULO, SIN CIERRE)
+# =========================================================================
+def calcular_aguinaldo_anual(db: Session, anio: int) -> AguinaldoAnualOut:
+    """
+    Calcula la Planilla de Aguinaldo para un año específico (corte al 31 de diciembre).
+    Reglas:
+    - Solo trabajadores activos con fecha_ingreso <= 31/12/{anio}.
+    - Si ingresó antes o el 01/01/{anio} -> 365 días trabajados en el año.
+    - Si ingresó durante {anio} -> (31/12/{anio} - fecha_ingreso).days + 1 (máximo 365).
+    - Condición legal: días > 90 -> (Sueldo Base / 365) * días (si días == 365 -> Sueldo Base exacto).
+    - Si días <= 90 -> Bs 0.00.
+    """
+    inicio_anio = date(anio, 1, 1)
+    fecha_corte = date(anio, 12, 31)
+
+    stmt = (
+        select(Trabajador)
+        .options(selectinload(Trabajador.area))
+        .where(
+            Trabajador.estado.is_(True),
+            Trabajador.fecha_ingreso <= fecha_corte,
+        )
+        .order_by(Trabajador.apellidos, Trabajador.nombres)
+    )
+    trabajadores = list(db.execute(stmt).scalars().unique().all())
+
+    # Cargar bonos voluntarios / cortesías asignados para este año
+    bonos_rows = list(
+        db.execute(select(AguinaldoBono).where(AguinaldoBono.anio == anio)).scalars().all()
+    )
+    bonos_por_trab = {b.trabajador_id: b for b in bonos_rows}
+
+    filas: List[AguinaldoFilaOut] = []
+    tot_sueldos = Decimal("0.00")
+    tot_aguinaldo = Decimal("0.00")
+    tot_bonos_voluntarios = Decimal("0.00")
+    count_con_bono = 0
+    count_califican = 0
+    count_no_califican = 0
+    resumen_areas: Dict[str, Dict[str, Any]] = {}
+
+    for idx, t in enumerate(trabajadores, start=1):
+        if t.fecha_ingreso <= inicio_anio:
+            dias_anio = 365
+        else:
+            dias_anio = min(365, max(0, (fecha_corte - t.fecha_ingreso).days + 1))
+
+        califica = dias_anio > 90
+        es_bono = False
+        obs_bono = None
+        if califica:
+            count_califican += 1
+            if dias_anio >= 365:
+                monto_ag = t.sueldoBase
+            else:
+                monto_ag = round((t.sueldoBase / Decimal("365")) * Decimal(dias_anio), 2)
+        else:
+            count_no_califican += 1
+            bono = bonos_por_trab.get(t.id)
+            if bono and bono.monto > Decimal("0.00"):
+                monto_ag = bono.monto
+                es_bono = True
+                obs_bono = bono.observaciones
+                tot_bonos_voluntarios += monto_ag
+                count_con_bono += 1
+            else:
+                monto_ag = Decimal("0.00")
+
+        tot_sueldos += t.sueldoBase
+        tot_aguinaldo += monto_ag
+
+        area_nombre = t.area.nombre if t.area else "Sin Área"
+        if area_nombre not in resumen_areas:
+            resumen_areas[area_nombre] = {
+                "cantidad_trabajadores": 0,
+                "cantidad_califican": 0,
+                "total_aguinaldo": Decimal("0.00"),
+            }
+        resumen_areas[area_nombre]["cantidad_trabajadores"] += 1
+        if califica:
+            resumen_areas[area_nombre]["cantidad_califican"] += 1
+        resumen_areas[area_nombre]["total_aguinaldo"] += monto_ag
+
+        filas.append(
+            AguinaldoFilaOut(
+                nro=idx,
+                trabajador_id=t.id,
+                nombre_completo=f"{t.nombres} {t.apellidos}".strip(),
+                ci=t.ci,
+                cargo=t.cargo,
+                area=area_nombre,
+                fecha_ingreso=t.fecha_ingreso,
+                sueldo_base=t.sueldoBase,
+                dias_trabajados_anio=dias_anio,
+                base_dias=365,
+                califica=califica,
+                monto_aguinaldo=monto_ag,
+                es_bono_voluntario=es_bono,
+                observaciones_bono=obs_bono,
+            )
+        )
+
+    areas_out = [
+        AguinaldoAreaResumen(
+            area=area_nom,
+            cantidad_trabajadores=info["cantidad_trabajadores"],
+            cantidad_califican=info["cantidad_califican"],
+            total_aguinaldo=info["total_aguinaldo"],
+        )
+        for area_nom, info in sorted(resumen_areas.items())
+    ]
+
+    return AguinaldoAnualOut(
+        anio=anio,
+        descripcion=f"Aguinaldo {anio}",
+        fecha_corte=fecha_corte,
+        base_dias=365,
+        minimo_dias_derecho=90,
+        filas=filas,
+        totales=AguinaldoTotalesOut(
+            total_trabajadores=len(filas),
+            total_califican=count_califican,
+            total_no_califican=count_no_califican,
+            total_sueldos_base=tot_sueldos,
+            total_aguinaldo=tot_aguinaldo,
+            total_bonos_voluntarios=tot_bonos_voluntarios,
+            cantidad_con_bono=count_con_bono,
+            resumen_por_area=areas_out,
+        ),
+    )
+
+
+def guardar_bono_aguinaldo(
+    db: Session, datos: AguinaldoBonoIn, usuario_ci: Optional[str] = None
+) -> AguinaldoAnualOut:
+    """Asigna o actualiza un monto voluntario/cortesía de aguinaldo para un trabajador con <= 90 días."""
+    t = db.execute(select(Trabajador).where(Trabajador.id == datos.trabajador_id)).scalars().first()
+    if not t:
+        raise HTTPException(status_code=404, detail="Trabajador no encontrado.")
+
+    existente = db.execute(
+        select(AguinaldoBono).where(
+            AguinaldoBono.anio == datos.anio,
+            AguinaldoBono.trabajador_id == datos.trabajador_id,
+        )
+    ).scalars().first()
+
+    if datos.monto <= Decimal("0.00"):
+        if existente:
+            db.delete(existente)
+            db.commit()
+            registrar_bitacora(
+                db=db,
+                modulo="PLANILLA",
+                accion="BONO_AGUINALDO",
+                descripcion=f"Se retiró el bono voluntario de Aguinaldo {datos.anio} para {t.nombres} {t.apellidos}",
+                usuario_ci=usuario_ci,
+            )
+    else:
+        if existente:
+            existente.monto = datos.monto
+            existente.observaciones = (datos.observaciones or "").strip() or None
+            existente.usuario_ci = usuario_ci
+        else:
+            db.add(
+                AguinaldoBono(
+                    anio=datos.anio,
+                    trabajador_id=datos.trabajador_id,
+                    monto=datos.monto,
+                    observaciones=(datos.observaciones or "").strip() or None,
+                    usuario_ci=usuario_ci,
+                )
+            )
+        db.commit()
+        registrar_bitacora(
+            db=db,
+            modulo="PLANILLA",
+            accion="BONO_AGUINALDO",
+            descripcion=(
+                f"Se asignó bono voluntario de Bs {datos.monto} en Aguinaldo {datos.anio} "
+                f"para {t.nombres} {t.apellidos} (Motivo: {datos.observaciones or 'Cortesía navideña'})"
+            ),
+            usuario_ci=usuario_ci,
+        )
+
+    return calcular_aguinaldo_anual(db, datos.anio)
 
 
 # =========================================================================

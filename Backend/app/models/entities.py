@@ -225,6 +225,8 @@ class PeriodoSalarial(Base):
     @property
     def fecha_limite_pago(self) -> date:
         """Fin del mes siguiente al período para permitir ventana de tolerancia en liquidación de sueldos."""
+        if self.mes == 13:
+            return date(self.anio, 12, 31)
         mes_sig = 1 if self.mes == 12 else self.mes + 1
         anio_sig = self.anio + 1 if self.mes == 12 else self.anio
         ultimo_dia = calendar.monthrange(anio_sig, mes_sig)[1]
@@ -252,11 +254,66 @@ class PlanillaCierre(Base):
     total_diferencia: Mapped[Decimal] = mapped_column(Numeric(12, 2), default=Decimal("0.00"), nullable=False)
     observaciones: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
 
+    # Rendición detallada v2 (ítems de dinero recibido + planilla + caja chica + otros gastos)
+    recibido_items_json: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    total_recibido: Mapped[Decimal] = mapped_column(Numeric(12, 2), default=Decimal("0.00"), nullable=False)
+    planilla_quincena: Mapped[Decimal] = mapped_column(Numeric(12, 2), default=Decimal("0.00"), nullable=False)
+    planilla_anticipo_quincena: Mapped[Decimal] = mapped_column(Numeric(12, 2), default=Decimal("0.00"), nullable=False)
+    planilla_anticipo_sueldo: Mapped[Decimal] = mapped_column(Numeric(12, 2), default=Decimal("0.00"), nullable=False)
+    planilla_descuentos: Mapped[Decimal] = mapped_column(Numeric(12, 2), default=Decimal("0.00"), nullable=False)
+    planilla_sueldo: Mapped[Decimal] = mapped_column(Numeric(12, 2), default=Decimal("0.00"), nullable=False)
+    total_planilla: Mapped[Decimal] = mapped_column(Numeric(12, 2), default=Decimal("0.00"), nullable=False)
+    gastos_caja_chica: Mapped[Decimal] = mapped_column(Numeric(12, 2), default=Decimal("0.00"), nullable=False)
+    anticipo_mes_siguiente: Mapped[Decimal] = mapped_column(Numeric(12, 2), default=Decimal("0.00"), nullable=False)
+    otros_gastos_items_json: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    total_otros_gastos: Mapped[Decimal] = mapped_column(Numeric(12, 2), default=Decimal("0.00"), nullable=False)
+    total_gastos_mes: Mapped[Decimal] = mapped_column(Numeric(12, 2), default=Decimal("0.00"), nullable=False)
+    resultado_final: Mapped[Decimal] = mapped_column(Numeric(12, 2), default=Decimal("0.00"), nullable=False)
+
     usuario_ci: Mapped[Optional[str]] = mapped_column(String(20), nullable=True)
     usuario_nombre: Mapped[Optional[str]] = mapped_column(String(100), nullable=True)
     fecha_cierre: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow, nullable=False)
 
     periodo = relationship("PeriodoSalarial", back_populates="cierre")
+
+    @property
+    def recibido_items(self):
+        import json
+        if not self.recibido_items_json:
+            return []
+        try:
+            return json.loads(self.recibido_items_json)
+        except Exception:
+            return []
+
+    @property
+    def otros_gastos_items(self):
+        import json
+        if not self.otros_gastos_items_json:
+            return []
+        try:
+            return json.loads(self.otros_gastos_items_json)
+        except Exception:
+            return []
+
+
+class AguinaldoBono(Base):
+    """Monto voluntario / cortesía navideña asignado manualmente a trabajadores con <= 90 días."""
+    __tablename__ = "aguinaldo_bono"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    anio: Mapped[int] = mapped_column(Integer, nullable=False, index=True)
+    trabajador_id: Mapped[int] = mapped_column(
+        Integer, ForeignKey("trabajador.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    monto: Mapped[Decimal] = mapped_column(Numeric(12, 2), default=Decimal("0.00"), nullable=False)
+    observaciones: Mapped[Optional[str]] = mapped_column(String(255), nullable=True)
+    usuario_ci: Mapped[Optional[str]] = mapped_column(
+        String(30), ForeignKey("usuario.ci", ondelete="SET NULL"), nullable=True, index=True
+    )
+    fecha_actualizacion: Mapped[datetime] = mapped_column(
+        DateTime, default=datetime.utcnow, onupdate=datetime.utcnow, nullable=False
+    )
 
 
 class Anticipo(Base):

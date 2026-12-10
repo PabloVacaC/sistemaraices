@@ -9,7 +9,11 @@ import {
   Area,
   PlanillaMensual,
   PlanillaFila,
+  AguinaldoAnual,
+  AguinaldoFila,
   PlanillaCierre,
+  CierreItemRecibido,
+  CierreItemOtroGasto,
   CerrarPlanillaPayload,
   ActualizarDiasTrabajadosPayload,
   Descuento,
@@ -36,11 +40,41 @@ export class PlanillaComponent implements OnInit {
   periodos = signal<PeriodoSalarial[]>([]);
   selectedPeriodoId = signal<number | null>(null);
   planilla = signal<PlanillaMensual | null>(null);
+  aguinaldo = signal<AguinaldoAnual | null>(null);
   areas = signal<Area[]>([]);
 
   periodoActual = computed(() => {
     const id = this.selectedPeriodoId();
     return this.periodos().find(p => p.id === id) || null;
+  });
+
+  esAguinaldo = computed(() => this.periodoActual()?.mes === 13);
+
+  aguinaldoFilasFiltradas = computed(() => {
+    const ag = this.aguinaldo();
+    if (!ag) return [];
+    const term = this.searchTerm().toLowerCase().trim();
+    const areaId = this.selectedAreaFilter();
+    const areaNombre = areaId !== null ? this.areas().find(a => a.id === areaId)?.nombre.toLowerCase() : null;
+
+    return ag.filas.filter(f => {
+      const matchSearch =
+        term === '' ||
+        f.nombre_completo.toLowerCase().includes(term) ||
+        (f.ci && f.ci.toLowerCase().includes(term)) ||
+        f.cargo.toLowerCase().includes(term);
+
+      const matchArea = areaNombre === null || (f.area && f.area.toLowerCase() === areaNombre);
+      return matchSearch && matchArea;
+    });
+  });
+
+  aguinaldoTotalFiltrado = computed(() => {
+    return this.aguinaldoFilasFiltradas().reduce((acc, f) => acc + Number(f.monto_aguinaldo || 0), 0);
+  });
+
+  aguinaldoSueldoBaseFiltrado = computed(() => {
+    return this.aguinaldoFilasFiltradas().reduce((acc, f) => acc + Number(f.sueldo_base || 0), 0);
   });
 
   getFechaValidaEnPeriodo(diaPreferido?: number): string {
@@ -138,30 +172,75 @@ export class PlanillaComponent implements OnInit {
   cerrarPlanillaForm = {
     observaciones: '',
     confirmar_pendientes: false,
-    entregado_quincena: null as number | null,
-    solicitud_quincena: 0,
-    entregado_sueldo: null as number | null,
-    solicitud_sueldo: 0,
-    otros_gastos: null as number | null,
-    otros_gastos_detalle: ''
+    recibido_items: [] as CierreItemRecibido[],
+    planilla_quincena: 0,
+    planilla_anticipo_quincena: 0,
+    planilla_anticipo_sueldo: 0,
+    planilla_descuentos: 0,
+    planilla_sueldo: 0,
+    gastos_caja_chica: 0,
+    anticipo_mes_siguiente: 0,
+    otros_gastos_items: [] as CierreItemOtroGasto[],
   };
   advertenciaCierre = signal<string | null>(null);
 
-  get diferenciaQuincena(): number {
-    const sol = Number(this.cerrarPlanillaForm.solicitud_quincena) || 0;
-    const ent = Number(this.cerrarPlanillaForm.entregado_quincena) || 0;
-    return sol - ent;
+  get totalRecibidoCierre(): number {
+    return this.cerrarPlanillaForm.recibido_items.reduce(
+      (acc, it) => acc + (Number(it.monto) || 0),
+      0
+    );
   }
 
-  get diferenciaSueldo(): number {
-    const sol = Number(this.cerrarPlanillaForm.solicitud_sueldo) || 0;
-    const ent = Number(this.cerrarPlanillaForm.entregado_sueldo) || 0;
-    return sol - ent;
+  get totalPlanillaCierre(): number {
+    return (
+      (Number(this.cerrarPlanillaForm.planilla_quincena) || 0) +
+      (Number(this.cerrarPlanillaForm.planilla_anticipo_quincena) || 0) +
+      (Number(this.cerrarPlanillaForm.planilla_anticipo_sueldo) || 0) +
+      (Number(this.cerrarPlanillaForm.planilla_sueldo) || 0)
+    );
   }
 
-  get totalDiferencia(): number {
-    const otros = Number(this.cerrarPlanillaForm.otros_gastos) || 0;
-    return this.diferenciaQuincena + this.diferenciaSueldo + otros;
+  get totalOtrosGastosCierre(): number {
+    const manuales = this.cerrarPlanillaForm.otros_gastos_items.reduce(
+      (acc, it) => acc + (Number(it.monto) || 0),
+      0
+    );
+    return (Number(this.cerrarPlanillaForm.anticipo_mes_siguiente) || 0) + manuales;
+  }
+
+  get totalGastosMesCierre(): number {
+    return (
+      this.totalPlanillaCierre +
+      (Number(this.cerrarPlanillaForm.gastos_caja_chica) || 0) +
+      this.totalOtrosGastosCierre
+    );
+  }
+
+  get resultadoFinalCierre(): number {
+    return this.totalRecibidoCierre - this.totalGastosMesCierre;
+  }
+
+  agregarItemRecibido() {
+    this.cerrarPlanillaForm.recibido_items.push({
+      descripcion: `Entrega #${this.cerrarPlanillaForm.recibido_items.length + 1}`,
+      monto: null,
+      fecha: new Date().toISOString().substring(0, 10),
+    });
+  }
+
+  quitarItemRecibido(index: number) {
+    this.cerrarPlanillaForm.recibido_items.splice(index, 1);
+  }
+
+  agregarItemOtroGasto() {
+    this.cerrarPlanillaForm.otros_gastos_items.push({
+      descripcion: '',
+      monto: null,
+    });
+  }
+
+  quitarItemOtroGasto(index: number) {
+    this.cerrarPlanillaForm.otros_gastos_items.splice(index, 1);
   }
 
   // Modal Pago de Quincena (Día 18)
@@ -190,6 +269,58 @@ export class PlanillaComponent implements OnInit {
     monto_pago_inmediato: null as number | null,
     metodo_pago_inmediato: 'EFECTIVO'
   };
+
+  // Modal Bono Voluntario / Cortesía de Aguinaldo (para trabajadores con <= 90 días)
+  showModalBonoAguinaldo = signal<boolean>(false);
+  selectedFilaAguinaldo = signal<AguinaldoFila | null>(null);
+  bonoAguinaldoForm = {
+    monto: null as number | null,
+    observaciones: ''
+  };
+
+  abrirModalBonoAguinaldo(fila: AguinaldoFila) {
+    this.selectedFilaAguinaldo.set(fila);
+    this.bonoAguinaldoForm = {
+      monto: fila.es_bono_voluntario ? Number(fila.monto_aguinaldo || 0) : null,
+      observaciones: fila.observaciones_bono || 'Bono navideño de cortesía'
+    };
+    this.showModalBonoAguinaldo.set(true);
+  }
+
+  guardarBonoAguinaldo() {
+    const fila = this.selectedFilaAguinaldo();
+    const ag = this.aguinaldo();
+    if (!fila || !ag) return;
+
+    const monto = Number(this.bonoAguinaldoForm.monto || 0);
+    if (monto < 0) {
+      this.toast.warning('El monto no puede ser negativo.');
+      return;
+    }
+
+    this.loading.set(true);
+    this.dataService.guardarBonoAguinaldo({
+      anio: ag.anio,
+      trabajador_id: fila.trabajador_id,
+      monto,
+      observaciones: this.bonoAguinaldoForm.observaciones
+    }).subscribe({
+      next: (actualizado) => {
+        this.aguinaldo.set(actualizado);
+        this.showModalBonoAguinaldo.set(false);
+        this.loading.set(false);
+        this.toast.success(
+          monto > 0
+            ? `Bono de Bs ${monto.toFixed(2)} asignado a ${fila.nombre_completo}`
+            : `Bono retirado para ${fila.nombre_completo}`
+        );
+      },
+      error: (err) => {
+        this.toast.error(err?.error?.detail || 'Error al guardar el bono voluntario');
+        this.loading.set(false);
+      }
+    });
+  }
 
   // Modal Limpiar y Restablecer Fila a Inicio de Mes
   showModalLimpiarFila = signal<boolean>(false);
@@ -224,16 +355,19 @@ export class PlanillaComponent implements OnInit {
 
   cargarDatosIniciales() {
     this.loading.set(true);
-    // 1. Cargar períodos
-    this.dataService.getPeriodos().subscribe({
+    // 1. Cargar períodos (incluyendo Aguinaldo mes 13 para el módulo de Planilla)
+    this.dataService.getPeriodos(true).subscribe({
       next: (pers) => {
         this.periodos.set(pers);
         if (pers.length > 0 && !this.selectedPeriodoId()) {
-          // Seleccionar período actual o el más reciente
+          // Seleccionar período mensual actual o el más reciente
           const hoy = new Date();
           const mesActual = hoy.getMonth() + 1;
           const anioActual = hoy.getFullYear();
-          const actual = pers.find(p => p.mes === mesActual && p.anio === anioActual) || pers[0];
+          const actual =
+            pers.find(p => p.mes === mesActual && p.anio === anioActual) ||
+            pers.find(p => p.mes <= 12) ||
+            pers[0];
           this.selectedPeriodoId.set(actual.id);
         }
         this.cargarPlanilla();
@@ -255,7 +389,25 @@ export class PlanillaComponent implements OnInit {
     const pid = this.selectedPeriodoId();
     if (!pid) return;
 
+    const per = this.periodoActual();
     this.loading.set(true);
+
+    if (per && per.mes === 13) {
+      this.planilla.set(null);
+      this.dataService.getPlanillaAguinaldo(per.anio).subscribe({
+        next: (ag) => {
+          this.aguinaldo.set(ag);
+          this.loading.set(false);
+        },
+        error: (err) => {
+          this.toast.error(err?.error?.detail || 'Error al calcular la planilla de aguinaldo');
+          this.loading.set(false);
+        }
+      });
+      return;
+    }
+
+    this.aguinaldo.set(null);
     this.dataService.getPlanillaPeriodo(pid).subscribe({
       next: (pl) => {
         this.planilla.set(pl);
@@ -592,8 +744,31 @@ export class PlanillaComponent implements OnInit {
   }
 
   // ==========================================
-  // CIERRE FORMAL DE PLANILLA (spec.md)
+  // CIERRE FORMAL DE PLANILLA (RENDICIÓN DE GASTOS)
   // ==========================================
+  private cargarCierreEnFormulario(cierre: PlanillaCierre) {
+    this.cerrarPlanillaForm = {
+      observaciones: cierre.observaciones || '',
+      confirmar_pendientes: false,
+      recibido_items: (cierre.recibido_items || []).map(it => ({
+        descripcion: it.descripcion || '',
+        monto: Number(it.monto || 0),
+        fecha: it.fecha || '',
+      })),
+      planilla_quincena: Number(cierre.planilla_quincena || 0),
+      planilla_anticipo_quincena: Number(cierre.planilla_anticipo_quincena || 0),
+      planilla_anticipo_sueldo: Number(cierre.planilla_anticipo_sueldo || 0),
+      planilla_descuentos: Number(cierre.planilla_descuentos || 0),
+      planilla_sueldo: Number(cierre.planilla_sueldo || 0),
+      gastos_caja_chica: Number(cierre.gastos_caja_chica || 0),
+      anticipo_mes_siguiente: Number(cierre.anticipo_mes_siguiente || 0),
+      otros_gastos_items: (cierre.otros_gastos_items || []).map(it => ({
+        descripcion: it.descripcion || '',
+        monto: Number(it.monto || 0),
+      })),
+    };
+  }
+
   abrirModalCierre(verModo: boolean = false) {
     const pl = this.planilla();
     if (!pl) return;
@@ -603,16 +778,7 @@ export class PlanillaComponent implements OnInit {
       this.advertenciaCierre.set(null);
       if (pl.cierre) {
         this.cierreExistente.set(pl.cierre);
-        this.cerrarPlanillaForm = {
-          observaciones: pl.cierre.observaciones || '',
-          confirmar_pendientes: false,
-          entregado_quincena: Number(pl.cierre.entregado_quincena || 0),
-          solicitud_quincena: Number(pl.cierre.solicitud_quincena || 0),
-          entregado_sueldo: Number(pl.cierre.entregado_sueldo || 0),
-          solicitud_sueldo: Number(pl.cierre.solicitud_sueldo || 0),
-          otros_gastos: Number(pl.cierre.otros_gastos || 0),
-          otros_gastos_detalle: pl.cierre.otros_gastos_detalle || ''
-        };
+        this.cargarCierreEnFormulario(pl.cierre);
         this.showModalCerrarPlanilla.set(true);
       } else {
         this.loading.set(true);
@@ -621,16 +787,7 @@ export class PlanillaComponent implements OnInit {
             this.loading.set(false);
             if (cierre) {
               this.cierreExistente.set(cierre);
-              this.cerrarPlanillaForm = {
-                observaciones: cierre.observaciones || '',
-                confirmar_pendientes: false,
-                entregado_quincena: Number(cierre.entregado_quincena || 0),
-                solicitud_quincena: Number(cierre.solicitud_quincena || 0),
-                entregado_sueldo: Number(cierre.entregado_sueldo || 0),
-                solicitud_sueldo: Number(cierre.solicitud_sueldo || 0),
-                otros_gastos: Number(cierre.otros_gastos || 0),
-                otros_gastos_detalle: cierre.otros_gastos_detalle || ''
-              };
+              this.cargarCierreEnFormulario(cierre);
             }
             this.showModalCerrarPlanilla.set(true);
           },
@@ -643,25 +800,25 @@ export class PlanillaComponent implements OnInit {
       return;
     }
 
-    // Período ABIERTO: Formulario activo de cierre
+    // Período ABIERTO: Formulario activo de cierre con valores fijos de Planilla y Caja Chica
     this.modoVerCierre.set(false);
     this.cierreExistente.set(null);
     this.advertenciaCierre.set(null);
 
-    const solQuincena = Number(pl.totales?.solicitud_quincena || 0);
-    const solSueldo = Number(pl.totales?.solicitud_sueldo || 0);
-    const liquidoSueldo = Number(pl.totales?.liquido_sueldo || 0);
-    const anticiposSig = Number(pl.totales?.total_anticipos_periodo_siguiente || 0);
-
     this.cerrarPlanillaForm = {
-      observaciones: 'Cierre mensual consolidado de haberes y liquidaciones',
+      observaciones: 'Cierre mensual consolidado de haberes y gastos',
       confirmar_pendientes: false,
-      entregado_quincena: solQuincena,
-      solicitud_quincena: solQuincena,
-      entregado_sueldo: liquidoSueldo,
-      solicitud_sueldo: solSueldo,
-      otros_gastos: anticiposSig > 0 ? -Math.abs(anticiposSig) : null,
-      otros_gastos_detalle: anticiposSig > 0 ? 'Anticipos para el siguiente mes (Excedentes de sueldo)' : ''
+      recibido_items: [
+        { descripcion: 'Entrega #1', monto: null, fecha: new Date().toISOString().substring(0, 10) }
+      ],
+      planilla_quincena: Number(pl.totales?.total_quincena || 0),
+      planilla_anticipo_quincena: Number(pl.totales?.reposicion_ebert || 0),
+      planilla_anticipo_sueldo: Number(pl.totales?.reposicion_antes_sueldo || 0),
+      planilla_descuentos: Number(pl.totales?.total_descuentos || 0),
+      planilla_sueldo: Number(pl.totales?.liquido_sueldo || 0),
+      gastos_caja_chica: Number(pl.totales?.gastos_caja_chica || 0),
+      anticipo_mes_siguiente: Number(pl.totales?.total_anticipos_periodo_siguiente || 0),
+      otros_gastos_items: [],
     };
     this.showModalCerrarPlanilla.set(true);
   }
@@ -670,24 +827,31 @@ export class PlanillaComponent implements OnInit {
     const pid = this.selectedPeriodoId();
     if (!pid) return;
 
-    if (this.cerrarPlanillaForm.entregado_quincena === null || this.cerrarPlanillaForm.entregado_quincena === undefined) {
-      this.toast.warning('Por favor ingresa el monto entregado para la Quincena.');
+    const recibidosValidos = this.cerrarPlanillaForm.recibido_items
+      .filter(it => it.monto !== null && it.monto !== undefined && Number(it.monto) !== 0)
+      .map((it, idx) => ({
+        descripcion: (it.descripcion || '').trim() || `Entrega #${idx + 1}`,
+        monto: Number(it.monto) || 0,
+        fecha: it.fecha || null,
+      }));
+
+    if (recibidosValidos.length === 0) {
+      this.toast.warning('Ingresa al menos un monto recibido en "BS Recibido para Manejo de Gastos".');
       return;
     }
-    if (this.cerrarPlanillaForm.entregado_sueldo === null || this.cerrarPlanillaForm.entregado_sueldo === undefined) {
-      this.toast.warning('Por favor ingresa el monto entregado para el Sueldo.');
-      return;
-    }
+
+    const otrosValidos = this.cerrarPlanillaForm.otros_gastos_items
+      .filter(it => (it.descripcion && it.descripcion.trim()) || (it.monto !== null && Number(it.monto) !== 0))
+      .map(it => ({
+        descripcion: (it.descripcion || '').trim() || 'Otro gasto',
+        monto: Number(it.monto) || 0,
+      }));
 
     const payload: CerrarPlanillaPayload = {
       observaciones: this.cerrarPlanillaForm.observaciones,
       confirmar_pendientes: this.cerrarPlanillaForm.confirmar_pendientes,
-      entregado_quincena: Number(this.cerrarPlanillaForm.entregado_quincena) || 0,
-      solicitud_quincena: Number(this.cerrarPlanillaForm.solicitud_quincena) || 0,
-      entregado_sueldo: Number(this.cerrarPlanillaForm.entregado_sueldo) || 0,
-      solicitud_sueldo: Number(this.cerrarPlanillaForm.solicitud_sueldo) || 0,
-      otros_gastos: Number(this.cerrarPlanillaForm.otros_gastos) || 0,
-      otros_gastos_detalle: this.cerrarPlanillaForm.otros_gastos_detalle || ''
+      recibido_items: recibidosValidos,
+      otros_gastos_items: otrosValidos,
     };
 
     this.loading.set(true);
@@ -709,6 +873,92 @@ export class PlanillaComponent implements OnInit {
         this.loading.set(false);
       }
     });
+  }
+
+  imprimirActaCierre() {
+    const pl = this.planilla();
+    if (!pl) return;
+    const fmt = (n: number) =>
+      Number(n || 0).toLocaleString('es-BO', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+
+    const recibidoRows = this.cerrarPlanillaForm.recibido_items
+      .filter(it => Number(it.monto || 0) !== 0)
+      .map(
+        it => `<tr><td>${it.descripcion || 'Entrega'}${it.fecha ? ' (' + it.fecha + ')' : ''}</td><td class="num">Bs ${fmt(Number(it.monto || 0))}</td></tr>`
+      )
+      .join('');
+
+    const otrosRows = this.cerrarPlanillaForm.otros_gastos_items
+      .filter(it => (it.descripcion && it.descripcion.trim()) || Number(it.monto || 0) !== 0)
+      .map(
+        it => `<tr><td>${it.descripcion || 'Otro gasto'}</td><td class="num">Bs ${fmt(Number(it.monto || 0))}</td></tr>`
+      )
+      .join('');
+
+    const res = this.resultadoFinalCierre;
+    const resLabel = res > 0 ? 'SOBRANTE' : res < 0 ? 'FALTANTE' : 'EXACTO';
+
+    const html = `<!doctype html><html><head><meta charset="utf-8">
+      <title>Acta de Cierre - ${pl.periodo_descripcion}</title>
+      <style>
+        body { font-family: Arial, sans-serif; padding: 28px; color: #0f172a; max-width: 720px; margin: auto; }
+        h2 { margin: 0 0 4px 0; }
+        .sub { color: #475569; font-size: 13px; margin-bottom: 18px; }
+        table { width: 100%; border-collapse: collapse; margin-bottom: 14px; font-size: 13px; }
+        th, td { border: 1px solid #cbd5e1; padding: 7px 10px; text-align: left; }
+        .num { text-align: right; font-variant-numeric: tabular-nums; }
+        .hdr-green { background: #bbf7d0; font-weight: 700; text-align: center; }
+        .tot-green { background: #86efac; font-weight: 800; }
+        .hdr-blue { background: #bae6fd; font-weight: 700; text-align: center; }
+        .tot-blue { background: #93c5fd; font-weight: 800; }
+        .tot-yellow { background: #fde68a; font-weight: 800; font-size: 15px; }
+        .obs { font-size: 12px; color: #334155; margin-top: 10px; }
+        .firmas { display: flex; justify-content: space-between; margin-top: 48px; font-size: 12px; }
+        .firma { width: 42%; border-top: 1px solid #475569; text-align: center; padding-top: 6px; }
+      </style></head><body>
+      <h2>SISTEMAS RAÍCES — Rendición y Cierre de Planilla</h2>
+      <div class="sub">Período: <strong>${pl.periodo_descripcion}</strong>${this.cierreExistente()?.usuario_nombre ? ' • Cerrado por: ' + this.cierreExistente()!.usuario_nombre : ''}</div>
+      <table>
+        <tr><th colspan="2" class="hdr-green">BS RECIBIDO PARA MANEJO DE GASTOS</th></tr>
+        ${recibidoRows || '<tr><td colspan="2">Sin entregas registradas</td></tr>'}
+        <tr class="tot-green"><td>TOTAL RECIBIDO</td><td class="num">Bs ${fmt(this.totalRecibidoCierre)}</td></tr>
+      </table>
+      <table>
+        <tr><th colspan="2" class="hdr-blue">GASTOS — PLANILLA</th></tr>
+        <tr><td>QUINCENA</td><td class="num">Bs ${fmt(this.cerrarPlanillaForm.planilla_quincena)}</td></tr>
+        <tr><td>ANTICIPO (REP. ANTES DE QUINCENA)</td><td class="num">Bs ${fmt(this.cerrarPlanillaForm.planilla_anticipo_quincena)}</td></tr>
+        <tr><td>ANTICIPO (REP. ANTES DE SUELDO)</td><td class="num">Bs ${fmt(this.cerrarPlanillaForm.planilla_anticipo_sueldo)}</td></tr>
+        <tr><td>DESCUENTOS (Informativo)</td><td class="num">Bs ${fmt(this.cerrarPlanillaForm.planilla_descuentos)}</td></tr>
+        <tr><td>SUELDO</td><td class="num">Bs ${fmt(this.cerrarPlanillaForm.planilla_sueldo)}</td></tr>
+        <tr class="tot-blue"><td>TOTAL PLANILLA</td><td class="num">Bs ${fmt(this.totalPlanillaCierre)}</td></tr>
+      </table>
+      <table>
+        <tr><th colspan="2" class="hdr-blue">GASTOS CAJA CHICA (GASTOS MENORES DEL MES)</th></tr>
+        <tr class="tot-blue"><td>TOTAL CAJA CHICA</td><td class="num">Bs ${fmt(this.cerrarPlanillaForm.gastos_caja_chica)}</td></tr>
+      </table>
+      <table>
+        <tr><th colspan="2" class="hdr-blue">OTROS GASTOS</th></tr>
+        <tr><td>Anticipo para mes siguiente</td><td class="num">Bs ${fmt(this.cerrarPlanillaForm.anticipo_mes_siguiente)}</td></tr>
+        ${otrosRows}
+        <tr class="tot-blue"><td>TOTAL OTROS GASTOS</td><td class="num">Bs ${fmt(this.totalOtrosGastosCierre)}</td></tr>
+      </table>
+      <table>
+        <tr class="tot-blue"><td>TOTAL GASTOS DEL MES</td><td class="num">Bs ${fmt(this.totalGastosMesCierre)}</td></tr>
+        <tr class="tot-yellow"><td>RESULTADO (${resLabel})</td><td class="num">${res > 0 ? '+' : ''}Bs ${fmt(res)}</td></tr>
+      </table>
+      <div class="obs"><strong>Observaciones:</strong> ${this.cerrarPlanillaForm.observaciones || '—'}</div>
+      <div class="firmas">
+        <div class="firma">Entregado / Responsable</div>
+        <div class="firma">Revisado / Gerencia</div>
+      </div>
+      <script>window.onload = function(){ window.print(); };</script>
+    </body></html>`;
+
+    const win = window.open('', '_blank', 'width=820,height=900');
+    if (win) {
+      win.document.write(html);
+      win.document.close();
+    }
   }
 
   // ==========================================

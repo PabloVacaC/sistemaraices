@@ -91,6 +91,25 @@ def init_db():
             conn.execute(text("ALTER TABLE animal ADD COLUMN IF NOT EXISTS potrero_id INT REFERENCES potrero(id) ON DELETE SET NULL;"))
             conn.execute(text("ALTER TABLE actividad_manejo ADD COLUMN IF NOT EXISTS dosis_por_ha NUMERIC(10, 2);"))
             conn.execute(text("ALTER TABLE actividad_manejo ADD COLUMN IF NOT EXISTS superficie_aplicada_ha NUMERIC(10, 2);"))
+            # Columnas de rendición detallada v2 en planilla_cierre
+            cierre_cols_sql = [
+                "ALTER TABLE planilla_cierre ADD COLUMN IF NOT EXISTS recibido_items_json TEXT;",
+                "ALTER TABLE planilla_cierre ADD COLUMN IF NOT EXISTS total_recibido NUMERIC(12, 2) NOT NULL DEFAULT 0.00;",
+                "ALTER TABLE planilla_cierre ADD COLUMN IF NOT EXISTS planilla_quincena NUMERIC(12, 2) NOT NULL DEFAULT 0.00;",
+                "ALTER TABLE planilla_cierre ADD COLUMN IF NOT EXISTS planilla_anticipo_quincena NUMERIC(12, 2) NOT NULL DEFAULT 0.00;",
+                "ALTER TABLE planilla_cierre ADD COLUMN IF NOT EXISTS planilla_anticipo_sueldo NUMERIC(12, 2) NOT NULL DEFAULT 0.00;",
+                "ALTER TABLE planilla_cierre ADD COLUMN IF NOT EXISTS planilla_descuentos NUMERIC(12, 2) NOT NULL DEFAULT 0.00;",
+                "ALTER TABLE planilla_cierre ADD COLUMN IF NOT EXISTS planilla_sueldo NUMERIC(12, 2) NOT NULL DEFAULT 0.00;",
+                "ALTER TABLE planilla_cierre ADD COLUMN IF NOT EXISTS total_planilla NUMERIC(12, 2) NOT NULL DEFAULT 0.00;",
+                "ALTER TABLE planilla_cierre ADD COLUMN IF NOT EXISTS gastos_caja_chica NUMERIC(12, 2) NOT NULL DEFAULT 0.00;",
+                "ALTER TABLE planilla_cierre ADD COLUMN IF NOT EXISTS anticipo_mes_siguiente NUMERIC(12, 2) NOT NULL DEFAULT 0.00;",
+                "ALTER TABLE planilla_cierre ADD COLUMN IF NOT EXISTS otros_gastos_items_json TEXT;",
+                "ALTER TABLE planilla_cierre ADD COLUMN IF NOT EXISTS total_otros_gastos NUMERIC(12, 2) NOT NULL DEFAULT 0.00;",
+                "ALTER TABLE planilla_cierre ADD COLUMN IF NOT EXISTS total_gastos_mes NUMERIC(12, 2) NOT NULL DEFAULT 0.00;",
+                "ALTER TABLE planilla_cierre ADD COLUMN IF NOT EXISTS resultado_final NUMERIC(12, 2) NOT NULL DEFAULT 0.00;",
+            ]
+            for col_stmt in cierre_cols_sql:
+                conn.execute(text(col_stmt))
 
             # Índices de optimización en FKs y consultas frecuentes (no destructivos)
             indices_sql = [
@@ -112,6 +131,7 @@ def init_db():
                 "CREATE INDEX IF NOT EXISTS ix_liquidacion_periodo_estado ON liquidacion (periodo_id, estado);",
                 "CREATE INDEX IF NOT EXISTS ix_planilla_detalle_periodo_trabajador ON planilla_detalle (periodo_id, trabajador_id);",
                 "CREATE INDEX IF NOT EXISTS ix_bitacora_modulo_fecha ON bitacora (modulo, fecha);",
+                "CREATE UNIQUE INDEX IF NOT EXISTS ix_aguinaldo_bono_anio_trabajador ON aguinaldo_bono (anio, trabajador_id);",
             ]
             for idx_stmt in indices_sql:
                 conn.execute(text(idx_stmt))

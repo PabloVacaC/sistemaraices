@@ -52,6 +52,7 @@ class TrabajadorUpdate(BaseModel):
     fecha_ingreso: Optional[date] = None
     cargo: Optional[str] = None
     sueldoBase: Optional[Decimal] = None
+    fecha_vigencia_sueldo: Optional[date] = None
     estado: Optional[bool] = None
     area_id: Optional[int] = None
     contactos: Optional[List[ContactoEmergenciaSchema]] = None

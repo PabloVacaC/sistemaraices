@@ -149,12 +149,76 @@ def actualizar_trabajador(
         t.fecha_ingreso = datos.fecha_ingreso
     if datos.cargo is not None:
         t.cargo = datos.cargo.strip()
+
+    sueldo_cambio = False
+    sueldo_anterior = t.sueldoBase
+    fecha_vigencia_aplicada: Optional[date] = None
+    planillas_actualizadas = 0
+
     if datos.sueldoBase is not None:
+        if datos.sueldoBase != t.sueldoBase:
+            sueldo_cambio = True
+            fecha_vigencia_aplicada = datos.fecha_vigencia_sueldo or date.today()
         t.sueldoBase = datos.sueldoBase
     if datos.estado is not None:
         t.estado = datos.estado
     if datos.area_id is not None:
         t.area_id = datos.area_id
+
+    # Si cambió el sueldo base, actualizar automáticamente las planillas ABIERTAS a partir de la fecha de vigencia
+    if sueldo_cambio and fecha_vigencia_aplicada is not None:
+        from decimal import Decimal
+        from app.modules.planilla.service import calcular_total_ganado
+
+        periodos_abiertos = (
+            db.execute(
+                select(PeriodoSalarial).where(
+                    PeriodoSalarial.estado == "ABIERTO",
+                    PeriodoSalarial.fecha_fin >= fecha_vigencia_aplicada,
+                )
+            )
+            .scalars()
+            .all()
+        )
+        for per in periodos_abiertos:
+            # No modificar períodos donde el trabajador ya está completamente LIQUIDADO
+            liq_cerrada = db.execute(
+                select(Liquidacion.id).where(
+                    Liquidacion.trabajador_id == t.id,
+                    Liquidacion.periodo_id == per.id,
+                    Liquidacion.estado == "LIQUIDADO",
+                )
+            ).first()
+            if liq_cerrada:
+                continue
+
+            det = (
+                db.execute(
+                    select(PlanillaDetalle).where(
+                        PlanillaDetalle.periodo_id == per.id,
+                        PlanillaDetalle.trabajador_id == t.id,
+                    )
+                )
+                .scalars()
+                .first()
+            )
+            if not det:
+                continue
+
+            inicio_mes = date(per.anio, per.mes, 1)
+            if fecha_vigencia_aplicada <= inicio_mes:
+                # Aplica a todo el mes completo
+                det.haber_basico = t.sueldoBase
+                det.total_ganado = calcular_total_ganado(t.sueldoBase, det.dias_trabajados)
+            else:
+                # Cambio a mitad de mes: prorrateo exacto (días antes con sueldo anterior + días desde fecha con nuevo sueldo)
+                dias_antes = min(det.dias_trabajados, max(0, fecha_vigencia_aplicada.day - 1))
+                dias_despues = max(0, det.dias_trabajados - dias_antes)
+                ganado_antes = (sueldo_anterior / Decimal("30")) * Decimal(dias_antes)
+                ganado_despues = (t.sueldoBase / Decimal("30")) * Decimal(dias_despues)
+                det.haber_basico = t.sueldoBase
+                det.total_ganado = round(ganado_antes + ganado_despues, 2)
+            planillas_actualizadas += 1
 
     # Actualizar contactos de emergencia si se enviaron
     if datos.contactos is not None:
@@ -174,11 +238,19 @@ def actualizar_trabajador(
     db.commit()
     db.refresh(t)
 
+    desc_extra = ""
+    if sueldo_cambio and fecha_vigencia_aplicada:
+        desc_extra = (
+            f" | Cambio de sueldo: Bs {sueldo_anterior} -> Bs {t.sueldoBase} "
+            f"(vigente desde {fecha_vigencia_aplicada.isoformat()}, "
+            f"{planillas_actualizadas} planilla(s) abierta(s) actualizada(s))"
+        )
+
     registrar_bitacora(
         db=db,
         modulo="TRABAJADORES",
         accion="MODIFICAR",
-        descripcion=f"Se actualizaron los datos del trabajador {t.nombres} {t.apellidos} (ID: {t.id})",
+        descripcion=f"Se actualizaron los datos del trabajador {t.nombres} {t.apellidos} (ID: {t.id}){desc_extra}",
         usuario_ci=admin_ci,
     )
 

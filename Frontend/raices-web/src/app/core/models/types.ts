@@ -551,6 +551,18 @@ export interface PlanillaResumenTotales {
   solicitud_sueldo?: number;
   solicitud_total_mes?: number;
   total_saldo_pendiente?: number;
+  gastos_caja_chica?: number;
+}
+
+export interface CierreItemRecibido {
+  descripcion: string;
+  monto: number | null;
+  fecha?: string | null;
+}
+
+export interface CierreItemOtroGasto {
+  descripcion: string;
+  monto: number | null;
 }
 
 export interface PlanillaCierre {
@@ -565,6 +577,21 @@ export interface PlanillaCierre {
   otros_gastos: number;
   otros_gastos_detalle?: string | null;
   total_diferencia: number;
+  // Rendición detallada v2
+  recibido_items?: CierreItemRecibido[];
+  total_recibido?: number;
+  planilla_quincena?: number;
+  planilla_anticipo_quincena?: number;
+  planilla_anticipo_sueldo?: number;
+  planilla_descuentos?: number;
+  planilla_sueldo?: number;
+  total_planilla?: number;
+  gastos_caja_chica?: number;
+  anticipo_mes_siguiente?: number;
+  otros_gastos_items?: CierreItemOtroGasto[];
+  total_otros_gastos?: number;
+  total_gastos_mes?: number;
+  resultado_final?: number;
   observaciones?: string | null;
   usuario_ci?: string | null;
   usuario_nombre?: string | null;
@@ -574,12 +601,59 @@ export interface PlanillaCierre {
 export interface CerrarPlanillaPayload {
   observaciones?: string;
   confirmar_pendientes?: boolean;
-  entregado_quincena: number;
-  solicitud_quincena: number;
-  entregado_sueldo: number;
-  solicitud_sueldo: number;
-  otros_gastos: number;
+  recibido_items?: { descripcion: string; monto: number; fecha?: string | null }[];
+  otros_gastos_items?: { descripcion: string; monto: number }[];
+  entregado_quincena?: number;
+  solicitud_quincena?: number;
+  entregado_sueldo?: number;
+  solicitud_sueldo?: number;
+  otros_gastos?: number;
   otros_gastos_detalle?: string;
+}
+
+export interface AguinaldoFila {
+  nro: number;
+  trabajador_id: number;
+  nombre_completo: string;
+  ci?: string | null;
+  cargo: string;
+  area: string;
+  fecha_ingreso: string;
+  sueldo_base: number;
+  dias_trabajados_anio: number;
+  base_dias: number;
+  califica: boolean;
+  monto_aguinaldo: number;
+  es_bono_voluntario?: boolean;
+  observaciones_bono?: string | null;
+}
+
+export interface AguinaldoAreaResumen {
+  area: string;
+  cantidad_trabajadores: number;
+  cantidad_califican: number;
+  total_aguinaldo: number;
+}
+
+export interface AguinaldoTotales {
+  total_trabajadores: number;
+  total_califican: number;
+  total_no_califican: number;
+  total_sueldos_base: number;
+  total_aguinaldo: number;
+  total_bonos_voluntarios?: number;
+  cantidad_con_bono?: number;
+  resumen_por_area: AguinaldoAreaResumen[];
+}
+
+export interface AguinaldoAnual {
+  anio: number;
+  descripcion: string;
+  fecha_corte: string;
+  base_dias: number;
+  minimo_dias_derecho: number;
+  filas: AguinaldoFila[];
+  totales: AguinaldoTotales;
 }
 
 export interface PlanillaMensual {

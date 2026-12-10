@@ -199,9 +199,12 @@ export class DataService {
   }
 
   // --- Pagos y Anticipos ---
-  getPeriodos(): Observable<PeriodoSalarial[]> {
+  getPeriodos(incluirAguinaldo: boolean = false): Observable<PeriodoSalarial[]> {
+    const params: any = {};
+    if (incluirAguinaldo) params.incluir_aguinaldo = 'true';
     return this.http.get<PeriodoSalarial[]>(`${this.API_URL}/pagos/periodos`, {
-      headers: this.auth.getHeaders()
+      headers: this.auth.getHeaders(),
+      params
     });
   }
 
@@ -480,6 +483,18 @@ export class DataService {
   // --- Módulo de Planilla y Salarios ---
   getPlanillaPeriodo(periodoId: number): Observable<PlanillaMensual> {
     return this.http.get<PlanillaMensual>(`${this.API_URL}/planilla/periodo/${periodoId}`, {
+      headers: this.auth.getHeaders()
+    });
+  }
+
+  getPlanillaAguinaldo(anio: number): Observable<any> {
+    return this.http.get<any>(`${this.API_URL}/planilla/aguinaldo/${anio}`, {
+      headers: this.auth.getHeaders()
+    });
+  }
+
+  guardarBonoAguinaldo(payload: { anio: number; trabajador_id: number; monto: number; observaciones?: string }): Observable<any> {
+    return this.http.put<any>(`${this.API_URL}/planilla/aguinaldo/bono`, payload, {
       headers: this.auth.getHeaders()
     });
   }

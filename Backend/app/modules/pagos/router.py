@@ -32,10 +32,11 @@ router = APIRouter(prefix="/pagos", tags=["Módulo de Pagos y Anticipos"])
 # =========================================================================
 @router.get("/periodos", response_model=List[PeriodoSalarialOut])
 def listar_periodos(
+    incluir_aguinaldo: bool = Query(False, description="Incluir períodos de Aguinaldo (mes 13)"),
     db: Session = Depends(get_db),
     current_user: Usuario = Depends(get_current_user),
 ):
-    return service.listar_periodos(db)
+    return service.listar_periodos(db, incluir_aguinaldo=incluir_aguinaldo)
 
 
 @router.post("/periodos", response_model=PeriodoSalarialOut, status_code=status.HTTP_201_CREATED)

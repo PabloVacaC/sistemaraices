@@ -245,6 +245,36 @@ def asegurar_periodos_automaticos(db: Session):
             db.add(nuevo)
             nuevos_creados = True
 
+    # Asegurar período de Aguinaldo (mes=13) para cada año que tenga Diciembre (mes=12)
+    anios_con_dic = set(
+        db.execute(
+            select(PeriodoSalarial.anio).where(PeriodoSalarial.mes == 12)
+        ).scalars().all()
+    )
+    for a, m in objetivos:
+        if m == 12:
+            anios_con_dic.add(a)
+
+    for anio_ag in anios_con_dic:
+        existe_ag = db.scalar(
+            select(PeriodoSalarial.id).where(
+                PeriodoSalarial.anio == anio_ag,
+                PeriodoSalarial.mes == 13,
+            )
+        )
+        if not existe_ag:
+            nuevo_ag = PeriodoSalarial(
+                mes=13,
+                anio=anio_ag,
+                fecha_inicio=date(anio_ag, 1, 1),
+                fecha_fin=date(anio_ag, 12, 31),
+                fecha_pago_estimada=date(anio_ag, 12, 20),
+                estado="AGUINALDO",
+                descripcion=f"Aguinaldo {anio_ag}",
+            )
+            db.add(nuevo_ag)
+            nuevos_creados = True
+
     if nuevos_creados:
         try:
             db.commit()
@@ -287,9 +317,12 @@ def obtener_o_crear_periodo_siguiente(db: Session, periodo: PeriodoSalarial) -> 
     return periodo_sig
 
 
-def listar_periodos(db: Session) -> List[PeriodoSalarial]:
+def listar_periodos(db: Session, incluir_aguinaldo: bool = False) -> List[PeriodoSalarial]:
     asegurar_periodos_automaticos(db)
-    stmt = select(PeriodoSalarial).order_by(
+    stmt = select(PeriodoSalarial)
+    if not incluir_aguinaldo:
+        stmt = stmt.where(PeriodoSalarial.mes <= 12)
+    stmt = stmt.order_by(
         desc(PeriodoSalarial.anio), desc(PeriodoSalarial.mes)
     )
     return list(db.execute(stmt).scalars().unique().all())

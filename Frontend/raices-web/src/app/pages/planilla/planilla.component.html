@@ -4,16 +4,25 @@
     <div class="header-left">
       <div class="header-title-row">
         <span class="sub-badge">SISTEMAS RAÍCES • GESTIÓN DE PLANILLAS</span>
-        @if (planilla()?.estado_periodo === 'CERRADO') {
+        @if (esAguinaldo()) {
+        <span class="badge-status-open" style="background: #fef3c7; color: #92400e; border-color: #fcd34d;">AGUINALDO ANUAL • SOLO CÁLCULO</span>
+        } @else if (planilla()?.estado_periodo === 'CERRADO') {
         <span class="badge-status-closed">PLANILLA CERRADA</span>
         } @else {
         <span class="badge-status-open">PLANILLA ABIERTA</span>
         }
       </div>
+      @if (esAguinaldo()) {
+      <h1>Planilla de Aguinaldo {{ aguinaldo()?.anio || periodoActual()?.anio }}</h1>
+      <p class="subtitle">
+        Cálculo legal anual al 31 de diciembre: (Sueldo Base / 365) × Días trabajados. Corresponde únicamente a trabajadores con más de 90 días desde su ingreso.
+      </p>
+      } @else {
       <h1>Planilla Salarial Mensual</h1>
       <p class="subtitle">
         Control de haberes, cálculo proporcional de días trabajados, quincenas, anticipos, descuentos y líquido pagable.
       </p>
+      }
     </div>
 
     <div class="header-right-actions">
@@ -23,7 +32,7 @@
         <select class="select-clean" [ngModel]="selectedPeriodoId()" (ngModelChange)="onPeriodoChange($event)">
           @for (p of periodos(); track p.id) {
           <option [value]="p.id">
-            {{ p.descripcion }} ({{ p.estado }})
+            {{ p.mes === 13 ? ('🎄 ' + p.descripcion + ' (Cálculo Anual)') : (p.descripcion + ' (' + p.estado + ')') }}
           </option>
           }
         </select>
@@ -39,8 +48,8 @@
         <span>Imprimir / PDF</span>
       </button>
 
-      <!-- Botón Ver Formulario / Acta de Cierre (cuando el período está CERRADO) -->
-      @if (planilla()?.estado_periodo === 'CERRADO') {
+      <!-- Botón Ver Formulario / Acta de Cierre (cuando el período está CERRADO y no es Aguinaldo) -->
+      @if (!esAguinaldo() && planilla()?.estado_periodo === 'CERRADO') {
       <button class="btn btn-secondary border-emerald-500 text-emerald-800" (click)="abrirModalCierre(true)"
         title="Ver formulario y acta de balance de cierre">
         <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
@@ -54,8 +63,8 @@
       </button>
       }
 
-      <!-- Botón Cerrar Planilla (cuando está ABIERTO) -->
-      @if (planilla()?.estado_periodo === 'ABIERTO' && auth.hasPermission('PLANILLA_CERRAR')) {
+      <!-- Botón Cerrar Planilla (cuando está ABIERTO y no es Aguinaldo) -->
+      @if (!esAguinaldo() && planilla()?.estado_periodo === 'ABIERTO' && auth.hasPermission('PLANILLA_CERRAR')) {
       <button class="btn btn-danger" (click)="abrirModalCierre(false)" title="Cerrar formalmente la planilla">
         <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
           <rect width="18" height="11" x="3" y="11" rx="2" ry="2" />
@@ -67,6 +76,169 @@
     </div>
   </div>
 
+  @if (esAguinaldo()) {
+  <!-- ================================================================= -->
+  <!-- VISTA DEDICADA: PLANILLA DE AGUINALDO ANUAL (SIN CIERRE) -->
+  <!-- ================================================================= -->
+  <div class="kpi-grid" style="grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));">
+    <div class="kpi-card highlight-sueldo">
+      <span class="kpi-label">Total Aguinaldo a Pagar ({{ aguinaldo()?.anio }})</span>
+      <div class="kpi-val text-emerald-700">
+        Bs {{ (aguinaldo()?.totales?.total_aguinaldo || 0) | number:'1.2-2' }}
+      </div>
+      <span class="kpi-subtext">
+        @if ((aguinaldo()?.totales?.total_bonos_voluntarios || 0) > 0) {
+        Incluye Bs {{ (aguinaldo()?.totales?.total_bonos_voluntarios || 0) | number:'1.2-2' }} en cortesías ({{ aguinaldo()?.totales?.cantidad_con_bono }} trab.)
+        } @else {
+        Base total sueldos: Bs {{ (aguinaldo()?.totales?.total_sueldos_base || 0) | number:'1.2-2' }}
+        }
+      </span>
+    </div>
+
+    <div class="kpi-card">
+      <span class="kpi-label">Con Derecho a Aguinaldo (&gt; 90 días)</span>
+      <div class="kpi-val text-blue-700">
+        {{ aguinaldo()?.totales?.total_califican || 0 }} trabajadores
+      </div>
+      <span class="kpi-subtext">De {{ aguinaldo()?.totales?.total_trabajadores || 0 }} activos al 31/12/{{ aguinaldo()?.anio }}</span>
+    </div>
+
+    <div class="kpi-card">
+      <span class="kpi-label">Sin Derecho (≤ 90 días)</span>
+      <div class="kpi-val text-amber-600">
+        {{ aguinaldo()?.totales?.total_no_califican || 0 }} trabajadores
+      </div>
+      <span class="kpi-subtext">Monto asignado: Bs 0.00</span>
+    </div>
+
+    <div class="kpi-card">
+      <span class="kpi-label">Fórmula Aplicada</span>
+      <div class="kpi-val text-slate-800" style="font-size: 1.05rem;">
+        (Sueldo / 365) × Días
+      </div>
+      <span class="kpi-subtext">Corte al {{ aguinaldo()?.fecha_corte || (periodoActual()?.anio + '-12-31') }} • Solo lectura</span>
+    </div>
+  </div>
+
+  <!-- Resumen rápido por Área -->
+  @if ((aguinaldo()?.totales?.resumen_por_area?.length || 0) > 0) {
+  <div style="display: flex; flex-wrap: wrap; gap: 10px; margin-bottom: 14px;">
+    @for (ar of aguinaldo()!.totales.resumen_por_area; track ar.area) {
+    <div style="background: #ffffff; border: 1px solid #e2e8f0; border-radius: 10px; padding: 8px 14px; display: flex; align-items: center; gap: 10px; box-shadow: 0 1px 2px rgba(0,0,0,0.03);">
+      <span class="badge-area">{{ ar.area }}</span>
+      <strong style="color: #047857; font-size: 0.9rem;">Bs {{ ar.total_aguinaldo | number:'1.2-2' }}</strong>
+      <span style="font-size: 0.75rem; color: #64748b;">({{ ar.cantidad_califican }}/{{ ar.cantidad_trabajadores }} calif.)</span>
+    </div>
+    }
+  </div>
+  }
+
+  <!-- Barra de Búsqueda y Filtros -->
+  <div class="filter-bar-card">
+    <div class="search-box">
+      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+        <circle cx="11" cy="11" r="8" />
+        <line x1="21" y1="21" x2="16.65" y2="16.65" />
+      </svg>
+      <input type="text" placeholder="Buscar trabajador por nombre, carné de identidad o cargo..."
+        [ngModel]="searchTerm()" (ngModelChange)="searchTerm.set($event)" />
+    </div>
+
+    <div class="area-filter-box">
+      <label>Área:</label>
+      <select [ngModel]="selectedAreaFilter()" (ngModelChange)="selectedAreaFilter.set($event)">
+        <option [ngValue]="null">Todas las áreas</option>
+        @for (a of areas(); track a.id) {
+        <option [ngValue]="a.id">{{ a.nombre }}</option>
+        }
+      </select>
+    </div>
+  </div>
+
+  <!-- Tabla de Aguinaldo Anual -->
+  <div class="table-container-card">
+    <div class="table-responsive">
+      <table class="planilla-table">
+        <thead>
+          <tr>
+            <th class="col-nro">#</th>
+            <th class="col-nombre">Nombre Completo</th>
+            <th class="col-cargo">Cargo</th>
+            <th class="col-area">Área</th>
+            <th class="col-ingreso">Fecha Ingreso</th>
+            <th class="col-haber">Sueldo Base</th>
+            <th class="col-dias">Días Trab. (Base 365)</th>
+            <th>Condición (&gt; 90 días)</th>
+            <th class="col-liquido">Aguinaldo a Recibir</th>
+          </tr>
+        </thead>
+        <tbody>
+          @for (f of aguinaldoFilasFiltradas(); track f.trabajador_id) {
+          <tr>
+            <td class="col-nro font-bold text-slate-500">{{ f.nro }}</td>
+            <td class="col-nombre">
+              <div class="worker-cell">
+                <span class="font-bold text-slate-900">{{ f.nombre_completo }}</span>
+                <span class="text-xs text-slate-500">CI: {{ f.ci || 'S/N' }}</span>
+              </div>
+            </td>
+            <td class="col-cargo text-slate-700">{{ f.cargo }}</td>
+            <td class="col-area"><span class="badge-area">{{ f.area }}</span></td>
+            <td class="col-ingreso text-slate-600 font-mono text-xs">{{ f.fecha_ingreso }}</td>
+            <td class="col-haber font-semibold text-slate-800">Bs {{ f.sueldo_base | number:'1.2-2' }}</td>
+            <td class="col-dias">
+              <span class="badge-dias">{{ f.dias_trabajados_anio }} / {{ f.base_dias }} días</span>
+            </td>
+            <td>
+              @if (f.califica) {
+              <span class="badge-quincena-pagada">CORRESPONDE</span>
+              } @else if (f.es_bono_voluntario) {
+              <span class="badge-anticipo-sig" [title]="f.observaciones_bono || 'Bono navideño voluntario'">
+                BONO CORTESÍA (≤ 90 d)
+              </span>
+              } @else {
+              <span class="badge-quincena-pendiente">NO CORRESPONDE (≤ 90 d)</span>
+              }
+            </td>
+            <td class="col-liquido">
+              <div style="display: flex; align-items: center; justify-content: space-between; gap: 8px;">
+                <span class="font-bold"
+                  [class.text-emerald-700]="f.califica"
+                  [class.text-purple-700]="!f.califica && f.es_bono_voluntario"
+                  [class.text-slate-400]="!f.califica && !f.es_bono_voluntario"
+                  style="font-size: 0.95rem;">
+                  Bs {{ f.monto_aguinaldo | number:'1.2-2' }}
+                </span>
+                @if (!f.califica) {
+                <button class="btn btn-xs btn-outline-purple" (click)="abrirModalBonoAguinaldo(f)"
+                  title="Asignar o editar monto voluntario / cortesía">
+                  {{ f.es_bono_voluntario ? '✎ Editar' : '+ Dar bono' }}
+                </button>
+                }
+              </div>
+            </td>
+          </tr>
+          } @empty {
+          <tr>
+            <td colspan="9" class="empty-row">No se encontraron trabajadores activos para el cálculo de aguinaldo.</td>
+          </tr>
+          }
+        </tbody>
+        <tfoot>
+          <tr class="tfoot-totals">
+            <td colspan="5" class="text-right font-bold">TOTALES AGUINALDO ({{ aguinaldoFilasFiltradas().length }} trabajadores):</td>
+            <td class="font-bold">Bs {{ aguinaldoSueldoBaseFiltrado() | number:'1.2-2' }}</td>
+            <td>—</td>
+            <td>—</td>
+            <td class="font-bold text-emerald-800" style="font-size: 1rem;">
+              Bs {{ aguinaldoTotalFiltrado() | number:'1.2-2' }}
+            </td>
+          </tr>
+        </tfoot>
+      </table>
+    </div>
+  </div>
+  } @else {
   <!-- Indicadores Clave del Período (8 KPIs Ejecutivos de Ciclo Salarial - spec.md) -->
   <div class="kpi-grid">
     <!-- 1. Planilla Mensual -->
@@ -434,6 +606,46 @@
       </table>
     </div>
   </div>
+  }
+
+  <!-- ================================================================= -->
+  <!-- MODAL: BONO VOLUNTARIO / CORTESÍA EN AGUINALDO (<= 90 DÍAS) -->
+  <!-- ================================================================= -->
+  @if (showModalBonoAguinaldo()) {
+  <div class="modal-backdrop" (click)="showModalBonoAguinaldo.set(false)">
+    <div class="modal-card animate-scale-up" style="max-width: 440px;" (click)="$event.stopPropagation()">
+      <div class="modal-header">
+        <h3>Asignar Bono / Cortesía Navideña</h3>
+        <button class="btn-close" (click)="showModalBonoAguinaldo.set(false)">✕</button>
+      </div>
+      <p class="modal-desc">
+        Trabajador: <strong>{{ selectedFilaAguinaldo()?.nombre_completo }}</strong><br />
+        Antigüedad al 31/12/{{ aguinaldo()?.anio }}: <strong>{{ selectedFilaAguinaldo()?.dias_trabajados_anio }} días</strong> (≤ 90 días — sin aguinaldo legal)
+      </p>
+
+      <div class="form-group mt-3">
+        <label>Monto Voluntario / Cortesía (Bs) *</label>
+        <input type="number" min="0" step="1" class="input-clean font-bold text-lg"
+          placeholder="Ej. 100.00 (pon 0 para quitar)"
+          [(ngModel)]="bonoAguinaldoForm.monto" />
+        <span class="text-xs text-slate-500">Se sumará automáticamente al Total Aguinaldo y al resumen por área.</span>
+      </div>
+
+      <div class="form-group mt-3">
+        <label>Observación / Motivo (Opcional)</label>
+        <input type="text" class="input-clean" placeholder="Ej. Bono navideño de cortesía"
+          [(ngModel)]="bonoAguinaldoForm.observaciones" />
+      </div>
+
+      <div class="modal-actions mt-4">
+        <button class="btn btn-secondary" (click)="showModalBonoAguinaldo.set(false)">Cancelar</button>
+        <button class="btn btn-primary" (click)="guardarBonoAguinaldo()" [disabled]="loading()">
+          Guardar Monto
+        </button>
+      </div>
+    </div>
+  </div>
+  }
 
   <!-- ================================================================= -->
   <!-- MODAL 1: AJUSTE MANUAL DE DÍAS TRABAJADOS (RF-16) -->
@@ -876,119 +1088,182 @@
         </div>
         }
 
-        <!-- Formulario de Conciliación Financiera (spec.md) -->
-        <div class="cierre-grid-sections">
-          <!-- FILA 1: QUINCENA Y SUELDO LADO A LADO -->
+        <!-- Formulario de Rendición y Cierre Mensual -->
+        <div class="cierre-grid-sections" style="display: flex; flex-direction: column; gap: 12px;">
+
+          <!-- BLOQUE 1: BS RECIBIDO PARA MANEJO DE GASTOS (VERDE — ÍTEMS EDITABLES) -->
+          <div style="background: #f0fdf4; border: 1.5px solid #86efac; border-radius: 12px; padding: 12px 14px;">
+            <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px; gap: 8px; flex-wrap: wrap;">
+              <span style="font-size: 0.78rem; font-weight: 800; color: #166534; letter-spacing: 0.4px; text-transform: uppercase;">
+                1. BS RECIBIDO PARA MANEJO DE GASTOS
+              </span>
+              @if (!modoVerCierre()) {
+              <button type="button" class="btn btn-xs btn-outline-emerald" (click)="agregarItemRecibido()">
+                + Agregar Entrega
+              </button>
+              }
+            </div>
+
+            <div style="display: flex; flex-direction: column; gap: 8px;">
+              @for (item of cerrarPlanillaForm.recibido_items; track $index) {
+              <div style="display: grid; grid-template-columns: 1.4fr 1fr 1fr auto; gap: 8px; align-items: center;">
+                <input type="text" class="input-clean" placeholder="Ej. 1ra entrega, Quincena..."
+                  [(ngModel)]="item.descripcion" [disabled]="modoVerCierre()" />
+                <input type="date" class="input-clean"
+                  [(ngModel)]="item.fecha" [disabled]="modoVerCierre()" />
+                <input type="number" step="0.01" class="input-clean font-bold" style="color: #dc2626; text-align: right;"
+                  placeholder="0.00" [(ngModel)]="item.monto" [disabled]="modoVerCierre()" />
+                @if (!modoVerCierre()) {
+                <button type="button" class="btn btn-xs btn-outline-danger" (click)="quitarItemRecibido($index)"
+                  [disabled]="cerrarPlanillaForm.recibido_items.length <= 1" title="Quitar entrega">
+                  ✕
+                </button>
+                }
+              </div>
+              } @empty {
+              <div class="text-xs text-slate-500">Sin entregas registradas.</div>
+              }
+            </div>
+
+            <div style="display: flex; justify-content: space-between; align-items: center; margin-top: 10px; padding: 8px 12px; background: #bbf7d0; border-radius: 8px; color: #14532d; font-weight: 800;">
+              <span>TOTAL RECIBIDO</span>
+              <span style="font-size: 1.05rem;">Bs {{ totalRecibidoCierre | number:'1.2-2' }}</span>
+            </div>
+          </div>
+
+          <!-- FILA 2: PLANILLA (FIJO) Y CAJA CHICA + OTROS GASTOS LADO A LADO -->
           <div class="cierre-two-col">
-            <!-- SECCIÓN 1: QUINCENA -->
-            <div class="cierre-card-box quincena-box">
-              <div class="box-header">
-                <span class="box-badge purple">1. Quincena (Corte Día 18)</span>
-              </div>
-
-              <div class="form-row mt-1">
-                <div class="form-group flex-1">
-                  <label>Solicitud Quincena (Bs) *</label>
-                  <input type="number" step="0.01" class="input-clean font-bold text-slate-800" placeholder="Ej. 6600.00"
-                    [(ngModel)]="cerrarPlanillaForm.solicitud_quincena" [disabled]="modoVerCierre()" />
-                  <span class="text-xs text-slate-400">KPI Quincena (editable)</span>
+            <!-- BLOQUE 2: GASTOS DE PLANILLA (AZUL — SOLO LECTURA) -->
+            <div style="background: #eff6ff; border: 1.5px solid #93c5fd; border-radius: 12px; padding: 12px 14px; display: flex; flex-direction: column; justify-content: space-between;">
+              <div>
+                <div style="font-size: 0.78rem; font-weight: 800; color: #1e40af; letter-spacing: 0.4px; text-transform: uppercase; margin-bottom: 10px;">
+                  2. GASTOS — PLANILLA (AUTOMÁTICO)
                 </div>
 
-                <div class="form-group flex-1">
-                  <label>Monto Entregado (Bs)</label>
-                  <div class="readonly-kpi-badge text-purple-700">
-                    Bs {{ (cerrarPlanillaForm.entregado_quincena || 0) | number:'1.2-2' }}
+                <div style="display: flex; flex-direction: column; gap: 6px; font-size: 0.85rem;">
+                  <div style="display: flex; justify-content: space-between; padding: 4px 6px; border-bottom: 1px dashed #bfdbfe;">
+                    <span class="text-slate-700 font-semibold">QUINCENA</span>
+                    <strong class="text-slate-900">Bs {{ cerrarPlanillaForm.planilla_quincena | number:'1.2-2' }}</strong>
                   </div>
-                  <span class="text-xs text-slate-400">Solicitud Quincena (fijo)</span>
+                  <div style="display: flex; justify-content: space-between; padding: 4px 6px; border-bottom: 1px dashed #bfdbfe;">
+                    <span class="text-slate-700 font-semibold">ANTICIPO (REP. ANTES DE QUINCENA)</span>
+                    <strong class="text-slate-900">Bs {{ cerrarPlanillaForm.planilla_anticipo_quincena | number:'1.2-2' }}</strong>
+                  </div>
+                  <div style="display: flex; justify-content: space-between; padding: 4px 6px; border-bottom: 1px dashed #bfdbfe;">
+                    <span class="text-slate-700 font-semibold">ANTICIPO (REP. ANTES DE SUELDO)</span>
+                    <strong class="text-slate-900">Bs {{ cerrarPlanillaForm.planilla_anticipo_sueldo | number:'1.2-2' }}</strong>
+                  </div>
+                  <div style="display: flex; justify-content: space-between; padding: 4px 6px; border-bottom: 1px dashed #bfdbfe;">
+                    <span class="text-slate-500">DESCUENTOS <small>(Informativo)</small></span>
+                    <span class="text-slate-600 font-semibold">Bs {{ cerrarPlanillaForm.planilla_descuentos | number:'1.2-2' }}</span>
+                  </div>
+                  <div style="display: flex; justify-content: space-between; padding: 4px 6px;">
+                    <span class="text-slate-700 font-semibold">SUELDO</span>
+                    <strong class="text-slate-900">Bs {{ cerrarPlanillaForm.planilla_sueldo | number:'1.2-2' }}</strong>
+                  </div>
                 </div>
               </div>
 
-              <div class="diferencia-line mt-2" [class.diff-positive]="diferenciaQuincena > 0"
-                [class.diff-negative]="diferenciaQuincena < 0" [class.diff-zero]="diferenciaQuincena === 0">
-                <span>Diferencia Quincena:</span>
-                <strong>
-                  {{ diferenciaQuincena > 0 ? '+' : '' }}Bs {{ diferenciaQuincena | number:'1.2-2' }}
-                  <small class="diff-tag">
-                    {{ diferenciaQuincena > 0 ? '(Sobrante)' : (diferenciaQuincena < 0 ? '(Faltante)' : '(Exacto)') }}
-                  </small>
-                </strong>
+              <div style="display: flex; justify-content: space-between; align-items: center; margin-top: 10px; padding: 8px 12px; background: #bfdbfe; border-radius: 8px; color: #1e3a8a; font-weight: 800;">
+                <span>TOTAL PLANILLA</span>
+                <span style="font-size: 1rem;">Bs {{ totalPlanillaCierre | number:'1.2-2' }}</span>
               </div>
             </div>
 
-            <!-- SECCIÓN 2: SUELDO -->
-            <div class="cierre-card-box sueldo-box">
-              <div class="box-header">
-                <span class="box-badge emerald">2. Sueldo (Liquidación Mensual)</span>
+            <!-- COLUMNA DERECHA: CAJA CHICA (FIJO) + OTROS GASTOS -->
+            <div style="display: flex; flex-direction: column; gap: 10px;">
+              <!-- BLOQUE 3: GASTOS CAJA CHICA (AUTOMÁTICO DESDE GASTOS MENORES DEL MES) -->
+              <div style="background: #f0f9ff; border: 1.5px solid #7dd3fc; border-radius: 12px; padding: 12px 14px;">
+                <div style="font-size: 0.78rem; font-weight: 800; color: #0369a1; letter-spacing: 0.4px; text-transform: uppercase; margin-bottom: 6px;">
+                  3. GASTOS CAJA CHICA (GASTOS MENORES DEL MES)
+                </div>
+                <div style="display: flex; justify-content: space-between; align-items: center; padding: 8px 12px; background: #e0f2fe; border-radius: 8px; color: #0c4a6e; font-weight: 800;">
+                  <span style="font-size: 0.85rem;">Automático del período</span>
+                  <span style="font-size: 1.05rem;">Bs {{ cerrarPlanillaForm.gastos_caja_chica | number:'1.2-2' }}</span>
+                </div>
               </div>
 
-              <div class="form-row mt-1">
-                <div class="form-group flex-1">
-                  <label>Solicitud Sueldo (Bs) *</label>
-                  <input type="number" step="0.01" class="input-clean font-bold text-slate-800" placeholder="Ej. 37900.00"
-                    [(ngModel)]="cerrarPlanillaForm.solicitud_sueldo" [disabled]="modoVerCierre()" />
-                  <span class="text-xs text-slate-400">KPI Sueldo (editable)</span>
-                </div>
-
-                <div class="form-group flex-1">
-                  <label>Monto Sueldo Entregado (Bs)</label>
-                  <div class="readonly-kpi-badge text-emerald-700">
-                    Bs {{ (cerrarPlanillaForm.entregado_sueldo || 0) | number:'1.2-2' }}
+              <!-- BLOQUE 4: OTROS GASTOS (ANTICIPO MES SIG. FIJO + ÍTEMS MANUALES OPCIONALES) -->
+              <div style="background: #fffbeb; border: 1.5px solid #fcd34d; border-radius: 12px; padding: 12px 14px; flex: 1; display: flex; flex-direction: column; justify-content: space-between;">
+                <div>
+                  <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px; gap: 6px;">
+                    <span style="font-size: 0.78rem; font-weight: 800; color: #92400e; letter-spacing: 0.4px; text-transform: uppercase;">
+                      4. OTROS GASTOS
+                    </span>
+                    @if (!modoVerCierre()) {
+                    <button type="button" class="btn btn-xs btn-outline-amber" (click)="agregarItemOtroGasto()">
+                      + Agregar Gasto
+                    </button>
+                    }
                   </div>
-                  <span class="text-xs text-slate-400">Líquido Sueldo (fijo)</span>
-                </div>
-              </div>
 
-              <div class="diferencia-line mt-2" [class.diff-positive]="diferenciaSueldo > 0"
-                [class.diff-negative]="diferenciaSueldo < 0" [class.diff-zero]="diferenciaSueldo === 0">
-                <span>Diferencia Sueldo:</span>
-                <strong>
-                  {{ diferenciaSueldo > 0 ? '+' : '' }}Bs {{ diferenciaSueldo | number:'1.2-2' }}
-                  <small class="diff-tag">
-                    {{ diferenciaSueldo > 0 ? '(Sobrante)' : (diferenciaSueldo < 0 ? '(Faltante)' : '(Exacto)') }}
-                  </small>
-                </strong>
+                  <!-- Fila fija: Anticipo para mes siguiente -->
+                  <div style="display: flex; justify-content: space-between; align-items: center; padding: 6px 8px; background: #fef3c7; border-radius: 6px; margin-bottom: 8px; font-size: 0.84rem;">
+                    <span class="font-semibold text-slate-800">Anticipo para mes siguiente <small class="text-slate-500">(fijo)</small></span>
+                    <strong class="text-slate-900">Bs {{ cerrarPlanillaForm.anticipo_mes_siguiente | number:'1.2-2' }}</strong>
+                  </div>
+
+                  <!-- Ítems manuales opcionales -->
+                  <div style="display: flex; flex-direction: column; gap: 6px;">
+                    @for (og of cerrarPlanillaForm.otros_gastos_items; track $index) {
+                    <div style="display: grid; grid-template-columns: 1.6fr 1fr auto; gap: 6px; align-items: center;">
+                      <input type="text" class="input-clean" placeholder="Ej. Devolución Eber..."
+                        [(ngModel)]="og.descripcion" [disabled]="modoVerCierre()" />
+                      <input type="number" step="0.01" class="input-clean font-bold" style="color: #dc2626; text-align: right;"
+                        placeholder="0.00" [(ngModel)]="og.monto" [disabled]="modoVerCierre()" />
+                      @if (!modoVerCierre()) {
+                      <button type="button" class="btn btn-xs btn-outline-danger" (click)="quitarItemOtroGasto($index)" title="Quitar gasto">
+                        ✕
+                      </button>
+                      }
+                    </div>
+                    } @empty {
+                    <div class="text-xs text-slate-500" style="padding: 2px 4px;">Sin otros gastos adicionales fuera de planilla.</div>
+                    }
+                  </div>
+                </div>
+
+                <div style="display: flex; justify-content: space-between; align-items: center; margin-top: 10px; padding: 8px 12px; background: #fde68a; border-radius: 8px; color: #78350f; font-weight: 800;">
+                  <span>TOTAL OTROS GASTOS</span>
+                  <span style="font-size: 1rem;">Bs {{ totalOtrosGastosCierre | number:'1.2-2' }}</span>
+                </div>
               </div>
             </div>
           </div>
 
-          <!-- FILA 2: OTROS GASTOS Y BALANCE TOTAL LADO A LADO -->
-          <div class="cierre-two-col mt-2">
-            <!-- SECCIÓN 3: OTROS GASTOS -->
-            <div class="cierre-card-box gastos-box">
-              <div class="box-header">
-                <span class="box-badge amber">3. Otros Gastos</span>
+          <!-- BLOQUE 5: TOTAL GASTOS DEL MES Y RESULTADO FINAL -->
+          <div class="cierre-two-col">
+            <div style="background: #1e293b; color: #ffffff; border-radius: 12px; padding: 14px 16px; display: flex; justify-content: space-between; align-items: center;">
+              <div>
+                <div style="font-size: 0.78rem; font-weight: 700; color: #94a3b8; text-transform: uppercase;">TOTAL GASTOS DEL MES</div>
+                <div style="font-size: 0.72rem; color: #cbd5e1;">Planilla + Caja Chica + Otros Gastos</div>
               </div>
-
-              <div class="form-row mt-1">
-                <div class="form-group" style="flex: 1.1;">
-                  <label>Monto Otros Gastos (Bs)</label>
-                  <input type="number" step="0.01" class="input-clean" placeholder="0.00"
-                    [(ngModel)]="cerrarPlanillaForm.otros_gastos" [disabled]="modoVerCierre()" />
-                </div>
-
-                <div class="form-group" style="flex: 1.9;">
-                  <label>Detalle / Motivo de Gastos</label>
-                  <input type="text" class="input-clean" placeholder="Ej. Materiales, viáticos..."
-                    [(ngModel)]="cerrarPlanillaForm.otros_gastos_detalle" [disabled]="modoVerCierre()" />
-                </div>
+              <div style="font-size: 1.25rem; font-weight: 800;">
+                Bs {{ totalGastosMesCierre | number:'1.2-2' }}
               </div>
             </div>
 
-            <!-- SECCIÓN 4: RESUMEN DE DIFERENCIAS Y BALANCE TOTAL -->
-            <div class="cierre-summary-banner">
-              <div class="banner-title">
-                <span>Suma de Diferencias y Otros Gastos:</span>
-                <span class="banner-formula">Dif. Quincena + Dif. Sueldo + Otros Gastos</span>
+            <div [style.background]="resultadoFinalCierre >= 0 ? '#fef08a' : '#fee2e2'"
+              [style.border]="resultadoFinalCierre >= 0 ? '2px solid #eab308' : '2px solid #ef4444'"
+              style="border-radius: 12px; padding: 14px 16px; display: flex; justify-content: space-between; align-items: center;">
+              <div>
+                <div style="font-size: 0.78rem; font-weight: 800; text-transform: uppercase;"
+                  [style.color]="resultadoFinalCierre >= 0 ? '#854d0e' : '#991b1b'">
+                  RESULTADO ({{ resultadoFinalCierre > 0 ? 'SOBRANTE' : (resultadoFinalCierre < 0 ? 'FALTANTE' : 'EXACTO') }})
+                </div>
+                <div style="font-size: 0.72rem;" [style.color]="resultadoFinalCierre >= 0 ? '#a16207' : '#b91c1c'">
+                  Total Recibido − Total Gastos del Mes
+                </div>
               </div>
-              <div class="banner-val" [class.text-emerald-400]="totalDiferencia >= 0"
-                [class.text-red-400]="totalDiferencia < 0">
-                {{ totalDiferencia > 0 ? '+' : '' }}Bs {{ totalDiferencia | number:'1.2-2' }}
+              <div style="font-size: 1.35rem; font-weight: 900;"
+                [style.color]="resultadoFinalCierre >= 0 ? '#713f12' : '#991b1b'">
+                {{ resultadoFinalCierre > 0 ? '+' : '' }}Bs {{ resultadoFinalCierre | number:'1.2-2' }}
               </div>
             </div>
           </div>
 
-          <!-- SECCIÓN 5: OBSERVACIONES -->
-          <div class="form-group mt-2">
+          <!-- BLOQUE 6: OBSERVACIONES -->
+          <div class="form-group">
             <label>Observaciones de Cierre</label>
             <input type="text" class="input-clean" placeholder="Ej. Planilla cerrada tras revisión y conciliación..."
               [(ngModel)]="cerrarPlanillaForm.observaciones" [disabled]="modoVerCierre()" />
@@ -998,8 +1273,11 @@
 
       <!-- ACCIONES FIJAS AL FONDO (SIEMPRE VISIBLES) -->
       <div class="modal-actions modal-actions-sticky">
+        <button type="button" class="btn btn-secondary" (click)="imprimirActaCierre()" title="Imprimir o guardar PDF de esta rendición">
+          🖨️ Imprimir / PDF
+        </button>
         @if (modoVerCierre()) {
-        <button class="btn btn-secondary w-full" (click)="showModalCerrarPlanilla.set(false)">
+        <button class="btn btn-primary" (click)="showModalCerrarPlanilla.set(false)">
           Cerrar Formulario
         </button>
         } @else {

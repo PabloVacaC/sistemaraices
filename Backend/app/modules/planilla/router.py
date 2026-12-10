@@ -15,6 +15,8 @@ from app.modules.planilla.schemas import (
     AnticipoRiderOut,
     CerrarPlanillaRequest,
     PlanillaCierreOut,
+    AguinaldoAnualOut,
+    AguinaldoBonoIn,
 )
 from app.modules.pagos.schemas import AnulacionRequest
 from app.modules.planilla import service
@@ -33,6 +35,26 @@ def obtener_planilla_periodo(
 ):
     """Consulta o genera la planilla tabular completa (13 columnas de RF-9) para un período."""
     return service.obtener_o_generar_planilla(db, periodo_id)
+
+
+@router.get("/aguinaldo/{anio}", response_model=AguinaldoAnualOut)
+def obtener_planilla_aguinaldo(
+    anio: int,
+    db: Session = Depends(get_db),
+    current_user: Usuario = Depends(get_current_user),
+):
+    """Calcula la Planilla de Aguinaldo anual (base 365 días, mínimo > 90 días, solo lectura)."""
+    return service.calcular_aguinaldo_anual(db, anio)
+
+
+@router.put("/aguinaldo/bono", response_model=AguinaldoAnualOut)
+def asignar_bono_aguinaldo(
+    datos: AguinaldoBonoIn,
+    db: Session = Depends(get_db),
+    current_user: Usuario = Depends(get_current_user),
+):
+    """Asigna o actualiza un monto voluntario/cortesía de aguinaldo para un trabajador con <= 90 días."""
+    return service.guardar_bono_aguinaldo(db, datos, usuario_ci=current_user.ci)
 
 
 @router.put("/dias-trabajados", response_model=PlanillaFilaOut)

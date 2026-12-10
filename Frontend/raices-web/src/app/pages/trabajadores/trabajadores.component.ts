@@ -310,6 +310,26 @@ import { Trabajador, Area, ContactoEmergencia } from '../../core/models/types';
                     />
                   </div>
 
+                  @if (isEditing() && sueldoCambio()) {
+                    <div class="form-group" style="grid-column: 1 / -1; background: #eff6ff; border: 1px solid #bfdbfe; border-radius: 10px; padding: 12px 14px;">
+                      <label style="color: #1e40af; font-weight: 700;">
+                        ¿Desde qué fecha aplica el nuevo sueldo? *
+                      </label>
+                      <input
+                        type="date"
+                        class="form-control"
+                        [(ngModel)]="form.fecha_vigencia_sueldo"
+                        name="fecha_vigencia_sueldo"
+                        required
+                        style="margin-top: 4px; max-width: 240px;"
+                      />
+                      <span style="display: block; font-size: 0.78rem; color: #1e3a8a; margin-top: 6px; line-height: 1.4;">
+                        Cambio de <strong>{{ formatSalary(originalSueldoBase) }}</strong> a <strong>{{ formatSalary(form.sueldoBase || 0) }}</strong>.
+                        Se actualizará automáticamente en las planillas abiertas a partir de esta fecha (si es a mitad de mes, prorratea los días). Las planillas anteriores o ya liquidadas no se modifican.
+                      </span>
+                    </div>
+                  }
+
                   <div class="form-group">
                     <label>Área de Trabajo</label>
                     <select class="form-control" [(ngModel)]="form.area_id" name="area_id">
@@ -1099,10 +1119,17 @@ export class TrabajadoresComponent implements OnInit {
     return new Intl.NumberFormat('es-BO', { style: 'currency', currency: 'BOB' }).format(amount);
   }
 
+  originalSueldoBase = 0;
+
+  sueldoCambio(): boolean {
+    return this.isEditing() && Number(this.form.sueldoBase) !== Number(this.originalSueldoBase);
+  }
+
   // Form Modal
   openFormModal(trab?: Trabajador): void {
     if (trab) {
       this.isEditing.set(true);
+      this.originalSueldoBase = Number(trab.sueldoBase || 0);
       this.form = {
         id: trab.id,
         ci: trab.ci || '',
@@ -1113,6 +1140,7 @@ export class TrabajadoresComponent implements OnInit {
         fecha_ingreso: trab.fecha_ingreso,
         cargo: trab.cargo,
         sueldoBase: trab.sueldoBase,
+        fecha_vigencia_sueldo: this.getTodayLocalISO(),
         area_id: trab.area_id || null,
         contactos: (trab.contactos_emergencia || []).map(c => ({
           nombrecompleto: c.nombrecompleto,
@@ -1122,6 +1150,7 @@ export class TrabajadoresComponent implements OnInit {
       };
     } else {
       this.isEditing.set(false);
+      this.originalSueldoBase = 0;
       this.form = {
         id: null,
         ci: '',
@@ -1132,6 +1161,7 @@ export class TrabajadoresComponent implements OnInit {
         fecha_ingreso: new Date().toISOString().substring(0, 10),
         cargo: '',
         sueldoBase: 3500,
+        fecha_vigencia_sueldo: null,
         area_id: this.areas()[0]?.id || null,
         contactos: []
       };
@@ -1156,12 +1186,24 @@ export class TrabajadoresComponent implements OnInit {
   }
 
   saveTrabajador(): void {
+    if (this.isEditing() && this.sueldoCambio() && !this.form.fecha_vigencia_sueldo) {
+      this.toast.warning('Debes indicar desde qué fecha aplica el nuevo sueldo.');
+      return;
+    }
+
     this.saving.set(true);
     if (this.isEditing()) {
-      this.dataService.updateTrabajador(this.form.id, this.form).subscribe({
+      const payload = { ...this.form };
+      if (!this.sueldoCambio()) {
+        delete payload.fecha_vigencia_sueldo;
+      }
+      this.dataService.updateTrabajador(this.form.id, payload).subscribe({
         next: () => {
           this.saving.set(false);
-          this.toast.success(`Trabajador ${this.form.nombres} actualizado`);
+          const msg = this.sueldoCambio()
+            ? `Trabajador ${this.form.nombres} actualizado (nuevo sueldo vigente desde ${this.form.fecha_vigencia_sueldo})`
+            : `Trabajador ${this.form.nombres} actualizado`;
+          this.toast.success(msg);
           this.closeFormModal();
           this.cargarDatos();
         },

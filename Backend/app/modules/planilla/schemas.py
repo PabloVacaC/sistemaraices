@@ -171,20 +171,47 @@ class PlanillaResumenTotales(BaseModel):
     solicitud_sueldo: Decimal = Decimal("0.00")
     solicitud_total_mes: Decimal = Decimal("0.00")
     total_saldo_pendiente: Decimal = Decimal("0.00")
+    gastos_caja_chica: Decimal = Decimal("0.00")
+
+
+class CierreItemRecibido(BaseModel):
+    descripcion: str = ""
+    monto: Decimal = Decimal("0.00")
+    fecha: Optional[str] = None
+
+
+class CierreItemOtroGasto(BaseModel):
+    descripcion: str = ""
+    monto: Decimal = Decimal("0.00")
 
 
 class PlanillaCierreOut(BaseModel):
     id: int
     periodo_id: int
-    entregado_quincena: Decimal
-    solicitud_quincena: Decimal
-    diferencia_quincena: Decimal
-    entregado_sueldo: Decimal
-    solicitud_sueldo: Decimal
-    diferencia_sueldo: Decimal
-    otros_gastos: Decimal
+    entregado_quincena: Decimal = Decimal("0.00")
+    solicitud_quincena: Decimal = Decimal("0.00")
+    diferencia_quincena: Decimal = Decimal("0.00")
+    entregado_sueldo: Decimal = Decimal("0.00")
+    solicitud_sueldo: Decimal = Decimal("0.00")
+    diferencia_sueldo: Decimal = Decimal("0.00")
+    otros_gastos: Decimal = Decimal("0.00")
     otros_gastos_detalle: Optional[str] = None
-    total_diferencia: Decimal
+    total_diferencia: Decimal = Decimal("0.00")
+    # Rendición detallada v2
+    recibido_items: List[CierreItemRecibido] = []
+    total_recibido: Decimal = Decimal("0.00")
+    planilla_quincena: Decimal = Decimal("0.00")
+    planilla_anticipo_quincena: Decimal = Decimal("0.00")
+    planilla_anticipo_sueldo: Decimal = Decimal("0.00")
+    planilla_descuentos: Decimal = Decimal("0.00")
+    planilla_sueldo: Decimal = Decimal("0.00")
+    total_planilla: Decimal = Decimal("0.00")
+    gastos_caja_chica: Decimal = Decimal("0.00")
+    anticipo_mes_siguiente: Decimal = Decimal("0.00")
+    otros_gastos_items: List[CierreItemOtroGasto] = []
+    total_otros_gastos: Decimal = Decimal("0.00")
+    total_gastos_mes: Decimal = Decimal("0.00")
+    resultado_final: Decimal = Decimal("0.00")
     observaciones: Optional[str] = None
     usuario_ci: Optional[str] = None
     usuario_nombre: Optional[str] = None
@@ -212,10 +239,68 @@ class PlanillaMensualOut(BaseModel):
 class CerrarPlanillaRequest(BaseModel):
     observaciones: Optional[str] = None
     confirmar_pendientes: bool = False
+    recibido_items: List[CierreItemRecibido] = []
+    otros_gastos_items: List[CierreItemOtroGasto] = []
+    # Campos legacy opcionales
     entregado_quincena: Decimal = Decimal("0.00")
     solicitud_quincena: Decimal = Decimal("0.00")
     entregado_sueldo: Decimal = Decimal("0.00")
     solicitud_sueldo: Decimal = Decimal("0.00")
     otros_gastos: Decimal = Decimal("0.00")
     otros_gastos_detalle: Optional[str] = None
+
+
+# =========================================================================
+# PLANILLA DE AGUINALDO ANUAL (MES 13 — SOLO CÁLCULO, SIN CIERRE)
+# =========================================================================
+class AguinaldoFilaOut(BaseModel):
+    nro: int
+    trabajador_id: int
+    nombre_completo: str
+    ci: Optional[str] = None
+    cargo: str
+    area: str
+    fecha_ingreso: date
+    sueldo_base: Decimal
+    dias_trabajados_anio: int
+    base_dias: int = 365
+    califica: bool
+    monto_aguinaldo: Decimal
+    es_bono_voluntario: bool = False
+    observaciones_bono: Optional[str] = None
+
+
+class AguinaldoAreaResumen(BaseModel):
+    area: str
+    cantidad_trabajadores: int
+    cantidad_califican: int
+    total_aguinaldo: Decimal
+
+
+class AguinaldoTotalesOut(BaseModel):
+    total_trabajadores: int
+    total_califican: int
+    total_no_califican: int
+    total_sueldos_base: Decimal
+    total_aguinaldo: Decimal
+    total_bonos_voluntarios: Decimal = Decimal("0.00")
+    cantidad_con_bono: int = 0
+    resumen_por_area: List[AguinaldoAreaResumen] = []
+
+
+class AguinaldoAnualOut(BaseModel):
+    anio: int
+    descripcion: str
+    fecha_corte: date
+    base_dias: int = 365
+    minimo_dias_derecho: int = 90
+    filas: List[AguinaldoFilaOut]
+    totales: AguinaldoTotalesOut
+
+
+class AguinaldoBonoIn(BaseModel):
+    anio: int
+    trabajador_id: int
+    monto: Decimal = Field(..., ge=0, description="Monto voluntario/cortesía en Bs (0 para quitar)")
+    observaciones: Optional[str] = None
 
